@@ -1,0 +1,8 @@
+{
+  "editor.formatOnSave": true,
+  "editor.defaultFormatter": "esbenp.prettier-vscode",
+  "files.eol": "\n",
+  "emmet.includeLanguages": { "javascript": "javascriptreact" },
+  "javascript.preferences.importModuleSpecifier": "non-relative",
+  "search.exclude": { "**/node_modules": true, "**/dist": true }
+}

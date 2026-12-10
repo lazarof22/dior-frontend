@@ -1,0 +1,10 @@
+node_modules
+dist
+.vercel
+
+# Variables locales (el .env base sí se versiona: no contiene secretos)
+.env.local
+.env.*.local
+
+*.log
+.DS_Store

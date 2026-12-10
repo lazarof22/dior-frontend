@@ -1,0 +1,39 @@
+import { fileURLToPath, URL } from 'node:url';
+import { defineConfig, loadEnv } from 'vite';
+import react from '@vitejs/plugin-react';
+
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), '');
+
+  // Evita publicar por accidente una compilación que usa datos simulados
+  if (mode === 'production' && env.VITE_USE_MOCK === 'true') {
+    console.warn('\n⚠️  VITE_USE_MOCK=true en una compilación de producción: la app usará datos simulados.\n');
+  }
+  // En Vercel hay que definir VITE_API_URL; si no, se hornea el valor de desarrollo (localhost) en el build.
+  if (mode === 'production' && env.VITE_USE_MOCK !== 'true' && /localhost|127\.0\.0\.1/.test(env.VITE_API_URL ?? 'localhost')) {
+    console.warn('\n⚠️  VITE_API_URL apunta a localhost en una compilación de producción. Define la URL real del backend (Vercel → Settings → Environment Variables).\n');
+  }
+
+  return {
+    plugins: [react()],
+    resolve: {
+      // import Algo from '@/components/...'  →  src/components/...
+      alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
+    },
+    server: { port: 5173, open: true },
+    preview: { port: 4173 },
+    build: {
+      rolldownOptions: {
+        output: {
+          // Librerías en archivos aparte: se cachean mejor y ningún archivo supera los 500 kB
+          codeSplitting: {
+            groups: [
+              { name: 'vendor-mui', test: /node_modules[\\/](@mui|@emotion)[\\/]/, priority: 20 },
+              { name: 'vendor-react', test: /node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/, priority: 10 },
+            ],
+          },
+        },
+      },
+    },
+  };
+});

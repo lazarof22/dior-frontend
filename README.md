@@ -1,0 +1,209 @@
+# DIOR · Panel del operador (Frontend)
+
+Frontend de la app DIOR construido con **React 19 + Vite 8 + Material UI 9**, siguiendo el documento
+*Readme Frontend Dior* (funcionalidad, endpoints y estructura) y la **interfaz aprobada por el cliente**
+(tema oscuro esmeralda / menta con paneles de cristal).
+
+> **Probarlo en 1 minuto:** viene con un *modo demo* que simula el backend dentro del navegador.
+> No necesitas servidor, base de datos ni WhatsApp para ver y usar toda la interfaz.
+
+---
+
+## 1. Arranque rápido en Visual Studio Code
+
+**Requisitos:** [Node.js](https://nodejs.org) **20.19+** o **22.12+** (lo exige Vite 8). Comprueba con `node -v`.
+
+1. Descomprime el `.zip` y abre la carpeta `dior-frontend` en VS Code (*Archivo → Abrir carpeta…*).
+2. VS Code te sugerirá instalar las extensiones recomendadas (Prettier y snippets de React): acepta.
+3. Abre la terminal integrada (``Ctrl + ` ``) y ejecuta:
+
+```bash
+npm install
+npm run dev
+```
+
+4. Se abre **http://localhost:5173**. Entra con las credenciales demo:
+
+| Usuario    | Contraseña |
+| ---------- | ---------- |
+| `operador` | `dior2026` |
+
+   (en la pantalla de acceso, el botón **Rellenar** las escribe por ti).
+
+Scripts disponibles:
+
+| Comando           | Qué hace                                                             |
+| ----------------- | -------------------------------------------------------------------- |
+| `npm run dev`     | Servidor de desarrollo con recarga instantánea (puerto 5173)         |
+| `npm run build`   | Compilación de producción en `dist/`                                 |
+| `npm run preview` | Sirve `dist/` localmente (puerto 4173) para probar la compilación    |
+
+Depurar en Chrome desde VS Code: con `npm run dev` en marcha, pulsa **F5** (configuración incluida en `.vscode/launch.json`).
+
+### ¿Qué puedo probar en el modo demo?
+
+- **Login** de operador único (sin registro ni recuperación de contraseña).
+- **Banco acumulado (5 %)** en vivo en la barra superior.
+- Pestañas **República Dominicana** y **Cuba** (cada una con su historial).
+- **Crear Apuesta** → filas dinámicas de apostadores → ganador → **Realizar Cálculos** → resultados con
+  badges **GANÓ** (verde, neto = monto − 5 %) y **PERDIÓ** (rojo) → **Subir foto de la apuesta** → **Distribuir**.
+  Al distribuir se actualiza el contador del banco y la ronda aparece en el historial.
+- Historial con búsqueda, filtros (Todas / Completadas / Canceladas), paginación y "Ver todo".
+- Notificaciones, menú del operador y diseño adaptable (móvil con menú lateral tipo *drawer*).
+
+Las rondas que crees en modo demo se guardan en el `localStorage` del navegador. Para borrarlas, ejecuta en la consola
+del navegador: `window.__diorMock.reset()` y recarga la página.
+
+---
+
+## 2. Conectar con el backend real (Express)
+
+La configuración se lee de variables de entorno de Vite. Para tus valores personales crea un archivo **`.env.local`**
+(no se sube a git y tiene prioridad sobre `.env`):
+
+```env
+VITE_API_URL=http://localhost:4000   # URL del servidor Express, sin barra final
+VITE_USE_MOCK=false                  # false = backend real · true = backend simulado
+```
+
+Reinicia `npm run dev` después de cambiar variables. Con `VITE_USE_MOCK=false` el backend debe permitir **CORS** desde
+`http://localhost:5173` (y, en producción, desde el dominio de Vercel).
+
+| Variable        | Valor por defecto (`.env`)  | Producción (`.env.production`)       |
+| --------------- | --------------------------- | ------------------------------------ |
+| `VITE_API_URL`  | `http://localhost:4000`     | **Se define en Vercel** (obligatorio) |
+| `VITE_USE_MOCK` | `true`                      | `false` (nunca datos simulados)      |
+
+> En compilaciones de producción el modo demo **se elimina por completo del código** (ni el adaptador simulado ni las
+> credenciales demo llegan al `dist/`). Si `npm run build` avisa de que `VITE_API_URL` apunta a localhost, falta definirla.
+
+### Contrato de API que usa el frontend
+
+El Readme define los endpoints pero **no el formato JSON exacto**, así que se asumió el siguiente contrato. Cada método
+*normaliza* la respuesta (acepta varios nombres de campo habituales, ver tabla) y entrega a la interfaz siempre la misma
+forma. **Si tu backend usa otros nombres, solo hay que tocar `src/api/auth.api.js` y `src/api/rounds.api.js`.**
+
+Todas las peticiones (salvo el login) envían `Authorization: Bearer <token>`. Si el backend responde **401**, la app
+cierra la sesión y vuelve al login. Los errores se muestran con el campo `message` de la respuesta.
+
+| Endpoint | Petición | Respuesta esperada (alias aceptados entre paréntesis) |
+| -------- | -------- | ----------------------------------------------------- |
+| `POST /api/auth/operator-login` | `{ username, password }` | `{ token (accessToken, access_token), operator (user): { name (nombre), username } }` |
+| `GET /api/bank/summary` | — | `{ total (bankTotal, accumulated, balance, amount) }`, opcionalmente dentro de `{ data: … }` |
+| `POST /api/rounds/calculate` | `{ region, winner, bettors: [{ name, phone, amount, side }] }` | `{ operations (results, items, bettors): [{ name, phone, amount, side, won (result: "WON"), net, lost }], bankProfit (bank_profit), calculationId? }` |
+| `POST /api/rounds/distribute` | `multipart/form-data`: `photo` (archivo), `region`, `winner`, `bettors` (JSON en texto), `calculationId?` | `{ roundId (id), messagesSent (sent), bankTotal (bank_total), message }` |
+| `GET /api/rounds/history?region=RD\|CUBA` | — | Lista `[…]`, o `{ rounds (history, items) }`, o separada por región `{ RD: […], CUBA: […] }`. Cada ronda: `{ id, date (createdAt), winner (winnerSide), totalBet (total_bet), bankProfit (bank_profit), bettorsCount (participants), status ("COMPLETED"/"CANCELLED", también "DISTRIBUIDA"/"CANCELADA"), photoUrl? }` |
+
+Convenciones:
+
+- **Regiones** enviadas al backend: `RD` (República Dominicana) y `CUBA`.
+- **Lados / ganador**: `AZUL` y `BLANCO` (Cuba los muestra como "Azul Arriba" / "Blanco Abajo").
+- **Regla del 5 %**: el ganador recibe `monto − 5 %`; el 5 % va al banco; el perdedor pierde su monto.
+  Con el backend real el cálculo lo hace el servidor. La implementación de referencia está en `calculate()`
+  (`src/api/mock/mockDb.js`) y trabaja en centavos para evitar errores de coma flotante; si la respuesta del servidor
+  no trae `net`, `lost` o `bankProfit`, el frontend los deduce con esa misma regla.
+- **Foto obligatoria** para distribuir (máx. 8 MB). Se cambia en `src/config/app.js` (`PHOTO_REQUIRED`, `MAX_PHOTO_MB`).
+- El backend es quien sube la foto, guarda en PostgreSQL (Neon), envía los WhatsApp y suma al banco; el frontend solo
+  refleja el resultado (actualiza el contador del encabezado y recarga el historial).
+
+---
+
+## 3. Estructura del proyecto
+
+```
+dior-frontend/
+├── index.html
+├── vite.config.js            # alias "@" → src, chunks de librerías, avisos de producción
+├── vercel.json               # reescritura SPA: todas las rutas → /index.html
+├── .env / .env.production / .env.example
+├── .vscode/                  # extensiones recomendadas, depuración en Chrome, formato al guardar
+├── public/favicon.svg
+└── src/
+    ├── main.jsx · App.jsx    # proveedores (tema, sesión, banco, notificaciones) y rutas
+    ├── theme/
+    │   ├── palette.js        # colores muestreados de la imagen aprobada → palette de MUI
+    │   └── diorTheme.js      # createTheme: tipografía, formas y estilos de cada componente
+    ├── api/
+    │   ├── axiosClient.js    # instancia Axios (VITE_API_URL, Bearer, manejo de 401)
+    │   ├── auth.api.js       # operatorLogin
+    │   ├── rounds.api.js     # getBankSummary · calculateRound · distributeRound · getHistory
+    │   └── mock/             # backend simulado (solo modo demo)
+    ├── context/              # AuthContext · BankContext (refresco cada 30 s) · NotificationsContext
+    ├── pages/
+    │   ├── OperatorLoginPage.jsx
+    │   └── DashboardPage.jsx
+    ├── components/
+    │   ├── layout/           # AppLayout · Sidebar · TopbarDIOR · ProtectedRoute
+    │   ├── dashboard/        # EventHeroCard · BetSummaryCard · TotalAssetCard · AssetDonut
+    │   ├── rounds/           # CreateRoundPanel · CreateRoundDialog · ResultsList · PhotoDropzone · HistoryTable
+    │   └── common/           # DiorLogo · GlassCard · SideSelector
+    ├── hooks/                # useRegion · useCountdown · useCountUp
+    ├── utils/                # format (dinero, fechas…) · regions · session
+    ├── config/               # app.js (constantes y .env) · events.js (eventos de ejemplo)
+    └── assets/event-hero.jpg
+```
+
+La región activa vive en la URL (`/?region=RD` o `/?region=CUBA`), así que se conserva al recargar y se puede compartir el enlace.
+
+---
+
+## 4. Tema y paleta de colores (Material UI)
+
+Los colores se **muestrearon píxel a píxel de la imagen aprobada** y están en `src/theme/palette.js` como tokens con su
+origen documentado; `diorTheme.js` los convierte en el tema de MUI (`createTheme` + `responsiveFontSizes`).
+
+| Token (`colors.*`) | Hex       | Uso                                                       |
+| ------------------ | --------- | --------------------------------------------------------- |
+| `mint`             | `#22E5B9` | `primary.main` · botón principal ("Crear Apuesta")        |
+| `aqua`             | `#31F9E7` | `primary.light` · botón "Apostar Arriba"                  |
+| `emerald`          | `#019371` | `primary.dark`                                            |
+| `green`            | `#15EF8E` | `success.main` · ganadores                                |
+| `red` / `redSoft`  | `#FD2D65` / `#FF7B96` | `error.main` · perdedores, canceladas        |
+| `bg` / `surface`   | `#020F15` / `#08161D` | fondo de la app / tarjetas                   |
+| `surfaceRaised`    | `#0D2B2F` | cabeceras de tabla, chips                                 |
+| `glowTeal`         | `#014640` | resplandor esmeralda del fondo                            |
+| `blue` / `white`   | `#2563EB` / `#FFFFFF` | lados **Azul** y **Blanco** (definidos en el Readme) |
+| `textPrimary` / `textSecondary` | `#F4F8F7` / `#AFC0C0` | texto                              |
+
+Además del `palette` estándar, el tema expone extensiones propias: `theme.palette.glass`, `theme.palette.sides.AZUL|BLANCO`
+y `theme.palette.status.completed|cancelled`. Tipografías: **Inter** (interfaz) y **Playfair Display** (logotipo DIOR).
+
+> El Readme menciona una identidad monocroma (negro/azul/blanco); se siguió la **imagen aprobada** como pidió el cliente.
+> Para cambiar de identidad solo hay que editar `src/theme/palette.js`.
+
+### Componentes de Material UI utilizados
+
+`Alert, AppBar, Avatar, Badge, Box, Button, ButtonBase, Checkbox, Chip, Collapse, CssBaseline, Dialog, DialogContent,
+DialogTitle, Divider, Drawer, Fade, FormControl, FormControlLabel, FormHelperText, IconButton, InputAdornment, InputBase,
+InputLabel, LinearProgress, List, ListItem, ListItemButton, ListItemIcon, ListItemText, Menu, MenuItem, Paper, Select,
+Skeleton, Snackbar, Stack, Step, StepLabel, Stepper, Tab, Table, TableBody, TableCell, TableContainer, TableHead,
+TablePagination, TableRow, Tabs, TextField, ToggleButton, ToggleButtonGroup, Toolbar, Tooltip, Typography`
++ `useMediaQuery`, `ThemeProvider`, `styled`, `alpha` y 33 iconos de `@mui/icons-material`.
+
+> Esta versión usa **MUI 9**: las *system props* (`mt`, `color`, `p`…) ya no existen en `Box/Stack/Typography`, por eso
+> todo el código usa `sx`, y los componentes usan `slotProps` en lugar de `InputProps`/`PaperProps`.
+
+---
+
+## 5. Despliegue en Vercel
+
+1. Sube el proyecto a un repositorio (GitHub, GitLab…) e impórtalo en Vercel: se detecta **Vite** automáticamente
+   (build `npm run build`, salida `dist`).
+2. En **Settings → Environment Variables** define:
+   - `VITE_API_URL` = URL pública del backend (p. ej. `https://tu-backend.onrender.com`)
+   - `VITE_USE_MOCK` = `false`
+3. Despliega. `vercel.json` ya incluye la reescritura para que las rutas de la SPA (`/login`, `/?region=…`) no den 404 al recargar.
+4. En el backend, permite **CORS** desde el dominio de Vercel.
+
+Las variables `VITE_*` se incorporan **al compilar**: si las cambias en Vercel, hay que volver a desplegar.
+
+---
+
+## 6. Antes de pasar a producción
+
+- **Foto del evento** (`src/assets/event-hero.jpg`): es un recorte de la maqueta como marcador; reemplázala por la imagen real.
+- **Eventos activos** (`src/config/events.js`): el Readme no define un endpoint de eventos, así que los datos de la tarjeta
+  principal (nombre de los competidores, cuenta regresiva) son de ejemplo. Cuando exista el endpoint, se sustituye ese archivo.
+- La sesión se guarda en `localStorage` (clave `dior.session`) y el contador del banco se refresca cada 30 s y al volver a
+  la pestaña (`BANK_POLL_MS` en `src/config/app.js`).
+- Si el backend usa otros nombres de campo o de región, ajusta únicamente `src/api/*.js` (ver sección 2).
