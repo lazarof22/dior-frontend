@@ -48,7 +48,12 @@ axiosClient.interceptors.response.use(
 export function getErrorMessage(error, fallback = 'Ocurrió un error inesperado.') {
   const data = error?.response?.data;
   if (typeof data === 'string' && data.trim() && data.length < 200) return data;
-  const fromBody = data?.message || data?.error || data?.detail;
+  // El backend responde { error: { code, message } }: hay que leer el mensaje del objeto, no
+  // stringificarlo (antes salía "[object Object]").
+  const fromBody =
+    data?.message ||
+    (typeof data?.error === 'object' ? data.error?.message : data?.error) ||
+    data?.detail;
   if (fromBody) return String(fromBody);
   if (error?.code === 'ERR_NETWORK') {
     return 'No se pudo conectar con el servidor. Revisa VITE_API_URL y que el backend esté encendido.';

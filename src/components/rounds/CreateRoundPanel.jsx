@@ -25,17 +25,32 @@ import WhatsApp from '@mui/icons-material/WhatsApp';
 import SideSelector, { SideDot } from '@/components/common/SideSelector';
 import { calculateRound } from '@/api/rounds.api';
 import { getErrorMessage } from '@/api/axiosClient';
-import { cleanPhone, formatMoney, isValidPhone, round2, toNumber } from '@/utils/format';
+import { formatMoney, round2, toNumber } from '@/utils/format';
 import { SIDE_KEYS } from '@/utils/regions';
 
 let rowSeq = 0;
 const newRow = (side) => ({ id: ++rowSeq, name: '', phone: '', amount: '', side });
 const opposite = (side) => (side === 'AZUL' ? 'BLANCO' : 'AZUL');
 
+/**
+ * Regla de teléfono del backend (`src/kernel/phone.ts`): solo se rechaza lo que no puede ser un
+ * teléfono, es decir menos de 7 dígitos o un carácter de control. Todo lo demás se envía tal cual
+ * y es el backend el que decide si el número resuelve a la región: si no resuelve, la jugada se
+ * guarda igual y queda marcada como no enviable para corregirla después.
+ */
+const MIN_PHONE_DIGITS = 7;
+const CONTROL_CHARS = /[\u0000-\u001F\u007F]/;
+
+const isValidPhone = (value) => {
+  const raw = String(value ?? '').trim();
+  if (CONTROL_CHARS.test(raw)) return false;
+  return raw.replace(/\D/g, '').length >= MIN_PHONE_DIGITS;
+};
+
 const validateRow = (row) => {
   const errors = {};
   if (row.name.trim().length < 2) errors.name = 'Escribe el nombre';
-  if (!isValidPhone(row.phone)) errors.phone = 'WhatsApp inválido (8 a 15 dígitos)';
+  if (!isValidPhone(row.phone)) errors.phone = 'WhatsApp inválido (7 dígitos como mínimo)';
   if (!(toNumber(row.amount, NaN) > 0)) errors.amount = 'Monto mayor a 0';
   return errors;
 };
@@ -205,7 +220,8 @@ export default function CreateRoundPanel({ region, initialSide = 'AZUL', disable
       winner,
       bettors: rows.map((r) => ({
         name: r.name.trim(),
-        phone: cleanPhone(r.phone),
+        // Tal como lo tipeó el operador: el backend normaliza y guarda el original.
+        phone: r.phone.trim(),
         amount: round2(toNumber(r.amount)),
         side: r.side,
       })),

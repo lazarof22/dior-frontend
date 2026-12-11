@@ -7,7 +7,7 @@ import axiosClient from './axiosClient';
  * (también se aceptan accessToken / access_token y `user` en lugar de `operator`)
  */
 export async function operatorLogin({ username, password }) {
-  const { data } = await axiosClient.post('/api/auth/operator-login', { username, password });
+  const { data } = await axiosClient.post('/api/auth/operator-login', { user: username, password });
   const body = data?.data ?? data ?? {};
 
   const token = body.token ?? body.accessToken ?? body.access_token;
