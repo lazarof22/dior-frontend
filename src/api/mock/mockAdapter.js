@@ -1,11 +1,16 @@
 import { AxiosError } from 'axios';
 import { addRound, calculate, getBankTotal, listRounds, MOCK_CREDENTIALS, MOCK_OPERATOR } from './mockDb';
+import { round2 } from '@/utils/format';
 import { SIDE_KEYS } from '@/utils/regions';
 
 /**
- * Adaptador de axios que simula el backend Express (Readme §4).
+ * Adaptador de axios que simula el backend Express (contrato de `docs/API.md` del backend).
  * Se activa con VITE_USE_MOCK=true. Responde con latencia artificial para que
  * se vean los estados de carga (Skeleton, LinearProgress, botones con spinner).
+ *
+ * Habla el MISMO contrato que el backend real (login `{ user, password }`, rondas con
+ * `winnerColor` / `entries`, errores `{ error: { code, message } }`), de modo que `rounds.api.js`
+ * y `auth.api.js` funcionan igual con el demo y con el servidor.
  */
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -20,8 +25,13 @@ const buildResponse = (config, status, data) => ({
   request: { mock: true },
 });
 
+const ERROR_CODES = { 400: 'VALIDATION_ERROR', 401: 'UNAUTHORIZED', 404: 'NOT_FOUND' };
+
+/** Error con la forma del backend: `{ error: { code, message } }`. */
 const httpError = (config, status, message) => {
-  const response = buildResponse(config, status, { message });
+  const response = buildResponse(config, status, {
+    error: { code: ERROR_CODES[status] ?? 'ERROR', message },
+  });
   const code = status >= 500 ? AxiosError.ERR_BAD_RESPONSE : AxiosError.ERR_BAD_REQUEST;
   return new AxiosError(message, code, config, response.request, response);
 };
@@ -41,14 +51,81 @@ const hasBearer = (config) => {
   return typeof value === 'string' && value.startsWith('Bearer ');
 };
 
-/** Valida el cuerpo de calculate / distribute. */
-function validateRound({ winner, bettors }) {
-  if (!SIDE_KEYS.includes(winner)) return 'Elige el color ganador (AZUL o BLANCO).';
-  if (!Array.isArray(bettors) || bettors.length === 0) return 'Agrega al menos un apostador.';
-  const invalid = bettors.find(
-    (b) => !String(b.name ?? '').trim() || !(Number(b.amount) > 0) || !SIDE_KEYS.includes(b.side),
+const upper = (value) => String(value ?? '').trim().toUpperCase();
+
+/** Jugadas del backend (`bettorName`/`selectedColor`/`amountBet`) al shape que usa `mockDb.calculate`. */
+const toBettors = (entries) =>
+  (Array.isArray(entries) ? entries : []).map((entry) => ({
+    name: entry?.bettorName,
+    phone: entry?.phone,
+    side: upper(entry?.selectedColor),
+    amount: entry?.amountBet,
+  }));
+
+/** Valida el cuerpo de calculate / distribute con los mensajes del backend. */
+function validateRound({ winnerColor, entries }) {
+  if (!SIDE_KEYS.includes(upper(winnerColor))) return 'winnerColor inválido (esperado AZUL o BLANCO).';
+  if (!Array.isArray(entries) || entries.length === 0) return 'entries debe tener al menos una jugada.';
+  const invalid = entries.find(
+    (e) =>
+      !String(e?.bettorName ?? '').trim() ||
+      !(Number(e?.amountBet) > 0) ||
+      !SIDE_KEYS.includes(upper(e?.selectedColor)),
   );
-  return invalid ? 'Hay apostadores con datos incompletos.' : null;
+  return invalid ? 'Hay jugadas con datos incompletos.' : null;
+}
+
+/** Liquidación en la forma del backend. */
+function toCalculation({ region, winnerColor, entries }) {
+  const { operations, bankProfit, totalBet } = calculate({
+    winner: upper(winnerColor),
+    bettors: toBettors(entries),
+  });
+
+  return {
+    region: upper(region),
+    winnerColor: upper(winnerColor),
+    entries: operations.map((op) => ({
+      bettorName: op.name,
+      phone: op.phone,
+      selectedColor: op.side,
+      amountBet: op.amount,
+      status: op.won ? 'WON' : 'LOST',
+      netProfit: op.net,
+      bankCut: op.bankCut,
+      loss: op.lost,
+    })),
+    totalMoved: totalBet,
+    bankProfit,
+  };
+}
+
+/** Ronda de ejemplo del demo en la forma del backend (el demo no guarda jugadas por ronda). */
+function toBackendRound(round) {
+  const count = Math.max(0, Number(round.bettorsCount) || 0);
+  const each = count ? round2(round.totalBet / count) : 0;
+
+  return {
+    id: round.id,
+    region: round.region,
+    winnerColor: round.winner,
+    photoUrl: null,
+    bankProfit: round.bankProfit,
+    totalMoved: round.totalBet,
+    createdAt: round.date,
+    entries: Array.from({ length: count }, (_, index) => ({
+      id: `${round.id}-${index + 1}`,
+      bettorName: `Apostador ${index + 1}`,
+      phone: '',
+      phoneE164: null,
+      selectedColor: round.winner,
+      amountBet: each,
+      status: 'WON',
+      netProfit: round2(each * 0.95),
+      whatsappStatus: 'SENT',
+      whatsappError: null,
+    })),
+  };
 }
 
 export async function mockAdapter(config) {
@@ -57,59 +134,79 @@ export async function mockAdapter(config) {
   const method = String(config.method ?? 'get').toUpperCase();
   const path = new URL(config.url, 'http://mock.local').pathname;
 
-  /* POST /api/auth/operator-login */
+  /* POST /api/auth/operator-login   { user, password } */
   if (method === 'POST' && path === '/api/auth/operator-login') {
-    const { username, password } = parseJson(config.data);
+    const { user, password } = parseJson(config.data);
     const ok =
-      String(username ?? '').trim().toLowerCase() === MOCK_CREDENTIALS.username &&
+      String(user ?? '').trim().toLowerCase() === MOCK_CREDENTIALS.username &&
       password === MOCK_CREDENTIALS.password;
-    if (!ok) throw httpError(config, 401, 'Usuario o contraseña incorrectos.');
-    return buildResponse(config, 200, { token: `mock-token-${Date.now()}`, operator: MOCK_OPERATOR });
+    if (!ok) throw httpError(config, 401, 'Credenciales inválidas');
+    return buildResponse(config, 200, { token: `mock-token-${Date.now()}`, user: MOCK_OPERATOR });
   }
 
   // Todo lo demás exige sesión
-  if (!hasBearer(config)) throw httpError(config, 401, 'Sesión expirada. Vuelve a iniciar sesión.');
+  if (!hasBearer(config)) throw httpError(config, 401, 'Falta el token del operador');
 
   /* GET /api/bank/summary */
   if (method === 'GET' && path === '/api/bank/summary') {
-    return buildResponse(config, 200, { total: getBankTotal(), currency: 'USD', updatedAt: new Date().toISOString() });
+    const completed = listRounds().filter((r) => r.status === 'COMPLETED');
+    return buildResponse(config, 200, {
+      totalBalance: getBankTotal(),
+      totalMoved: round2(completed.reduce((sum, r) => sum + r.totalBet, 0)),
+      roundsCount: completed.length,
+      updatedAt: new Date().toISOString(),
+    });
   }
 
   /* POST /api/rounds/calculate */
   if (method === 'POST' && path === '/api/rounds/calculate') {
     const body = parseJson(config.data);
     const problem = validateRound(body);
-    if (problem) throw httpError(config, 422, problem);
-    const { operations, bankProfit, totalBet } = calculate(body);
-    return buildResponse(config, 200, { calculationId: `calc-${Date.now()}`, operations, bankProfit, totalBet });
+    if (problem) throw httpError(config, 400, problem);
+    return buildResponse(config, 200, toCalculation(body));
   }
 
   /* POST /api/rounds/distribute  (multipart/form-data) */
   if (method === 'POST' && path === '/api/rounds/distribute') {
     const form = config.data;
     const photo = typeof form?.get === 'function' ? form.get('photo') : null;
-    const region = form?.get?.('region');
-    const winner = form?.get?.('winner');
-    const bettors = parseJson(form?.get?.('bettors'), []);
+    const body = {
+      region: form?.get?.('region'),
+      winnerColor: form?.get?.('winnerColor'),
+      entries: parseJson(form?.get?.('entries'), []),
+    };
 
-    const problem = validateRound({ winner, bettors });
-    if (problem) throw httpError(config, 422, problem);
-    if (!photo || typeof photo === 'string') throw httpError(config, 422, 'Falta la foto de la apuesta.');
+    const problem = validateRound(body);
+    if (problem) throw httpError(config, 400, problem);
+    if (!photo || typeof photo === 'string') throw httpError(config, 400, 'La foto del evento es obligatoria');
 
-    const { bankProfit, totalBet } = calculate({ winner, bettors });
+    const { bankProfit, totalMoved } = toCalculation(body);
     await sleep(500); // "enviando WhatsApp…"
-    const round = addRound({ region, winner, totalBet, bankProfit, bettorsCount: bettors.length });
+    const round = addRound({
+      region: upper(body.region),
+      winner: upper(body.winnerColor),
+      totalBet: totalMoved,
+      bankProfit,
+      bettorsCount: body.entries.length,
+    });
     return buildResponse(config, 201, {
-      roundId: round.id,
-      messagesSent: bettors.length,
-      bankTotal: getBankTotal(),
-      message: 'Ronda distribuida correctamente.',
+      replayed: false,
+      queued: body.entries.length,
+      bank: { totalBalance: getBankTotal() },
+      round: { id: round.id },
     });
   }
 
   /* GET /api/rounds/history?region= */
   if (method === 'GET' && path === '/api/rounds/history') {
-    return buildResponse(config, 200, { rounds: listRounds(config.params?.region) });
+    const rounds = listRounds(config.params?.region)
+      // El backend solo devuelve rondas distribuidas: no existe un estado de cancelación.
+      .filter((r) => r.status === 'COMPLETED')
+      .map(toBackendRound);
+    return buildResponse(config, 200, {
+      rounds,
+      pagination: { page: 1, pageSize: rounds.length, total: rounds.length },
+    });
   }
 
   throw httpError(config, 404, `Ruta no encontrada: ${method} ${path}`);

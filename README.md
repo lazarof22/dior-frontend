@@ -58,11 +58,22 @@ del navegador: `window.__diorMock.reset()` y recarga la página.
 
 ## 2. Conectar con el backend real (Express)
 
+**Forma rápida** (backend de DIOR en `http://localhost:3000`, usuario `operador` y la contraseña que tenga configurada):
+
+```bash
+npm run dev:backend
+```
+
+Arranca el panel con `VITE_USE_MOCK=false` y `VITE_API_URL=http://localhost:3000` sin tocar ningún archivo de entorno.
+Para otra URL: `VITE_API_URL=https://mi-api npm run dev:backend`.
+
+**Forma manual:**
+
 La configuración se lee de variables de entorno de Vite. Para tus valores personales crea un archivo **`.env.local`**
 (no se sube a git y tiene prioridad sobre `.env`):
 
 ```env
-VITE_API_URL=http://localhost:4000   # URL del servidor Express, sin barra final
+VITE_API_URL=http://localhost:3000   # URL del servidor Express, sin barra final
 VITE_USE_MOCK=false                  # false = backend real · true = backend simulado
 ```
 
@@ -71,7 +82,7 @@ Reinicia `npm run dev` después de cambiar variables. Con `VITE_USE_MOCK=false` 
 
 | Variable        | Valor por defecto (`.env`)  | Producción (`.env.production`)       |
 | --------------- | --------------------------- | ------------------------------------ |
-| `VITE_API_URL`  | `http://localhost:4000`     | **Se define en Vercel** (obligatorio) |
+| `VITE_API_URL`  | `http://localhost:3000`     | **Se define en Vercel** (obligatorio) |
 | `VITE_USE_MOCK` | `true`                      | `false` (nunca datos simulados)      |
 
 > En compilaciones de producción el modo demo **se elimina por completo del código** (ni el adaptador simulado ni las

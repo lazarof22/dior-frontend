@@ -5,7 +5,8 @@
 export const APP_NAME = 'DIOR';
 
 // Backend Express (Readme §1). Sin barra final.
-export const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:4000').replace(/\/+$/, '');
+// Por defecto, el backend de DIOR en local (docker compose / npm run dev del backend: puerto 3000).
+export const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:3000').replace(/\/+$/, '');
 
 // "true" (en minúsculas) → backend simulado dentro del navegador, sin servidor.
 // Comparación literal a propósito: así el compilador elimina el mock de las compilaciones de producción.
