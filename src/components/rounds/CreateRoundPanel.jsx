@@ -13,6 +13,8 @@ import MenuItem from '@mui/material/MenuItem';
 import Select from '@mui/material/Select';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
+import ToggleButton from '@mui/material/ToggleButton';
+import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
@@ -21,12 +23,15 @@ import AttachMoneyRounded from '@mui/icons-material/AttachMoneyRounded';
 import CalculateRounded from '@mui/icons-material/CalculateRounded';
 import DeleteOutlineRounded from '@mui/icons-material/DeleteOutlineRounded';
 import PersonRounded from '@mui/icons-material/PersonRounded';
+import SwapHorizRounded from '@mui/icons-material/SwapHorizRounded';
 import WhatsApp from '@mui/icons-material/WhatsApp';
 import SideSelector, { SideDot } from '@/components/common/SideSelector';
 import { calculateRound } from '@/api/rounds.api';
 import { getErrorMessage } from '@/api/axiosClient';
-import { formatMoney, round2, toNumber } from '@/utils/format';
+import { CURRENCIES, DEFAULT_CURRENCY } from '@/config/app';
+import { formatMoney, realAmount, round2, toNumber } from '@/utils/format';
 import { SIDE_KEYS } from '@/utils/regions';
+import { VIRADO_LABEL, viradoFlags } from '@/utils/virado';
 
 let rowSeq = 0;
 const newRow = (side) => ({ id: ++rowSeq, name: '', phone: '', amount: '', side });
@@ -55,9 +60,18 @@ const validateRow = (row) => {
   return errors;
 };
 
-/** Una fila del formulario dinámico: Nombre · Teléfono WhatsApp · Suma ($) · Lado apostado. */
-function BettorRow({ index, row, region, errors, showErrors, canRemove, disabled, onChange, onRemove }) {
+/**
+ * Una fila del formulario dinámico: Nombre · Teléfono WhatsApp · Suma de dinero · Lado apostado.
+ * En CUP el monto se escribe en miles (20 = 20,000 CUP) y el campo lo explica (Readme v3 §3.1).
+ * Si el mismo teléfono apuesta a los dos lados, la fila lleva la etiqueta "Se vira (Ambos bandos)".
+ */
+function BettorRow({ index, row, region, currency, virado, errors, showErrors, canRemove, disabled, onChange, onRemove }) {
   const err = (key) => (showErrors ? errors[key] : undefined);
+  const typed = toNumber(row.amount, NaN);
+  const cupHint =
+    currency === 'CUP'
+      ? `En miles: ${typed > 0 ? row.amount.trim() : 20} = ${formatMoney(realAmount(typed > 0 ? typed : 20, 'CUP'), 'CUP')}`
+      : undefined;
 
   return (
     <Box
@@ -74,7 +88,8 @@ function BettorRow({ index, row, region, errors, showErrors, canRemove, disabled
         gridTemplateColumns: {
           xs: '1fr',
           sm: 'repeat(2, minmax(0, 1fr))',
-          md: 'minmax(0,1.2fr) minmax(0,1.3fr) minmax(0,0.9fr) auto',
+          // el monto lleva debajo la ayuda "En miles: 20 = 20,000 CUP": necesita algo más de ancho
+          md: 'minmax(0,1.05fr) minmax(0,1.2fr) minmax(0,1.05fr) auto',
         },
       }}
     >
@@ -134,14 +149,28 @@ function BettorRow({ index, row, region, errors, showErrors, canRemove, disabled
         disabled={disabled}
         onChange={(e) => onChange({ amount: e.target.value.replace(/[^\d.,]/g, '') })}
         error={Boolean(err('amount'))}
-        helperText={err('amount')}
+        helperText={err('amount') ?? cupHint}
         slotProps={{
           input: {
             startAdornment: (
               <InputAdornment position="start">
-                <AttachMoneyRounded fontSize="small" />
+                {currency === 'CUP' ? (
+                  <Typography component="span" sx={{ fontSize: 12.5, fontWeight: 800, color: 'text.secondary' }}>
+                    CUP
+                  </Typography>
+                ) : (
+                  <AttachMoneyRounded fontSize="small" />
+                )}
               </InputAdornment>
             ),
+            endAdornment:
+              currency === 'CUP' ? (
+                <InputAdornment position="end">
+                  <Typography component="span" sx={{ fontSize: 12.5, fontWeight: 700, color: 'text.secondary' }}>
+                    mil
+                  </Typography>
+                </InputAdornment>
+              ) : undefined,
           },
           htmlInput: { inputMode: 'decimal', maxLength: 12, autoComplete: 'off' },
         }}
@@ -162,13 +191,19 @@ function BettorRow({ index, row, region, errors, showErrors, canRemove, disabled
           </span>
         </Tooltip>
       </Stack>
+
+      {virado && (
+        <Box sx={{ gridColumn: '1 / -1' }}>
+          <Chip size="small" color="warning" variant="outlined" icon={<SwapHorizRounded />} label={VIRADO_LABEL} />
+        </Box>
+      )}
     </Box>
   );
 }
 
 /**
- * Formulario dinámico de apostadores + selector de ganador + botón "Realizar Cálculos"
- * (Readme §3.4 · POST /api/rounds/calculate).
+ * Formulario dinámico de apostadores + selector de moneda (CUP / USD) + selector de ganador +
+ * botón "Realizar Cálculos" (Readme §3.4 y v3 §3.1–§3.2 · POST /api/rounds/calculate).
  *
  * `onCalculated({ calculation, request })` entrega el resultado al diálogo.
  * `onChange()` avisa que el formulario cambió → los resultados anteriores quedan obsoletos.
@@ -176,11 +211,14 @@ function BettorRow({ index, row, region, errors, showErrors, canRemove, disabled
 export default function CreateRoundPanel({ region, initialSide = 'AZUL', disabled = false, onCalculated, onChange }) {
   const [rows, setRows] = useState(() => [newRow(initialSide), newRow(opposite(initialSide))]);
   const [winner, setWinner] = useState('');
+  const [currency, setCurrency] = useState(DEFAULT_CURRENCY);
   const [submitted, setSubmitted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [apiError, setApiError] = useState(null);
 
   const rowErrors = useMemo(() => Object.fromEntries(rows.map((r) => [r.id, validateRow(r)])), [rows]);
+  // Filas cuyo teléfono apuesta a los dos lados → "Se vira (Ambos bandos)"
+  const virados = useMemo(() => viradoFlags(rows), [rows]);
 
   const totals = useMemo(() => {
     const t = { all: 0, AZUL: 0, BLANCO: 0, countAZUL: 0, countBLANCO: 0 };
@@ -218,6 +256,7 @@ export default function CreateRoundPanel({ region, initialSide = 'AZUL', disable
     const request = {
       region: region.code,
       winner,
+      currency,
       bettors: rows.map((r) => ({
         name: r.name.trim(),
         // Tal como lo tipeó el operador: el backend normaliza y guarda el original.
@@ -254,6 +293,31 @@ export default function CreateRoundPanel({ region, initialSide = 'AZUL', disable
         <Chip label={`${rows.length} ${rows.length === 1 ? 'apostador' : 'apostadores'}`} variant="outlined" />
       </Stack>
 
+      {/* Moneda de la ronda: CUP (en miles) o USD (directo) */}
+      <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+        <Typography variant="overline" sx={{ color: 'text.secondary', lineHeight: 1 }}>
+          Moneda
+        </Typography>
+        <ToggleButtonGroup
+          exclusive
+          size="small"
+          value={currency}
+          onChange={(_, next) => {
+            if (!next) return;
+            setCurrency(next);
+            touch();
+          }}
+          disabled={disabled || loading}
+          aria-label="Moneda de la apuesta"
+        >
+          {CURRENCIES.map((code) => (
+            <ToggleButton key={code} value={code} sx={{ px: 2.25, py: 0.75 }}>
+              {code}
+            </ToggleButton>
+          ))}
+        </ToggleButtonGroup>
+      </Stack>
+
       <Stack spacing={1.5}>
         {rows.map((row, index) => (
           <BettorRow
@@ -261,6 +325,8 @@ export default function CreateRoundPanel({ region, initialSide = 'AZUL', disable
             index={index}
             row={row}
             region={region}
+            currency={currency}
+            virado={virados[index]}
             errors={rowErrors[row.id]}
             showErrors={submitted}
             canRemove={rows.length > 1}
@@ -279,13 +345,13 @@ export default function CreateRoundPanel({ region, initialSide = 'AZUL', disable
 
       {/* Totales en vivo */}
       <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-        <Chip label={`Total apostado: ${formatMoney(totals.all)}`} sx={{ fontWeight: 700 }} />
+        <Chip label={`Total apostado: ${formatMoney(realAmount(totals.all, currency), currency)}`} sx={{ fontWeight: 700 }} />
         {SIDE_KEYS.map((side) => (
           <Chip
             key={side}
             variant="outlined"
             icon={<SideDot side={side} size={9} />}
-            label={`${region.sideLabels[side]}: ${formatMoney(totals[side])} · ${totals[`count${side}`]}`}
+            label={`${region.sideLabels[side]}: ${formatMoney(realAmount(totals[side], currency), currency)} · ${totals[`count${side}`]}`}
           />
         ))}
       </Stack>

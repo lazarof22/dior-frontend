@@ -20,6 +20,18 @@ export const BANK_RATE = 0.05; // 5 % que retiene el banco
 export const BANK_LABEL = 'BANCO ACUMULADO (5%)';
 export const BANK_POLL_MS = 30_000; // refresco automático del contador en vivo
 
+// Monedas de una ronda (Readme v3 §3.1): el CUP se escribe en miles (20 = 20,000 CUP) y el USD tal cual.
+export const CURRENCIES = ['CUP', 'USD'];
+export const DEFAULT_CURRENCY = 'USD';
+export const CUP_MULTIPLIER = 1000;
+
+// ¿Cómo viaja un monto en CUP al backend (POST /api/rounds/calculate y /distribute)?
+//   true  → tal como se escribe (en miles) junto con `currency: 'CUP'`; el backend lo convierte
+//           (Readme v3 §4: "Convierte CUP (miles) / USD"). Es lo que asumen el panel y el modo demo.
+//   false → el panel lo multiplica por 1000 y envía el monto real (20 → 20000).
+// Si tu backend trabaja al revés, es el único valor que hay que cambiar.
+export const CUP_SENT_IN_THOUSANDS = true;
+
 // "Distribuir" exige la foto de la apuesta (Readme §3.5). Ponlo en false si el backend la trata como opcional.
 export const PHOTO_REQUIRED = true;
 export const MAX_PHOTO_MB = 8;

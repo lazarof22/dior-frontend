@@ -13,13 +13,13 @@ import useMediaQuery from '@mui/material/useMediaQuery';
 import { useTheme } from '@mui/material/styles';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import CreateRoundPanel from './CreateRoundPanel';
-import ResultsList from './ResultsList';
+import ResultsPreview from './ResultsPreview';
 import { distributeRound } from '@/api/rounds.api';
 import { getErrorMessage } from '@/api/axiosClient';
 
 /**
  * Diálogo "+ Crear Apuesta": paso 1 = CreateRoundPanel (formulario + cálculo),
- * paso 2 = ResultsList (previsualización + foto + Distribuir).
+ * paso 2 = ResultsPreview (previsualización + mensajes de WhatsApp + foto + Distribuir).
  *
  * Al distribuir con éxito llama a `onDistributed({ response, calculation })`;
  * el padre cierra el diálogo y refresca banco e historial.
@@ -115,7 +115,7 @@ export default function CreateRoundDialog({ open, onClose, region, initialSide =
         <Collapse in={Boolean(result)} timeout={400} unmountOnExit>
           <Box ref={resultsRef} sx={{ pt: 3, scrollMarginTop: 16 }}>
             {result && (
-              <ResultsList
+              <ResultsPreview
                 calculation={result.calculation}
                 region={region}
                 distributing={distributing}

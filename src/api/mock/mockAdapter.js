@@ -1,7 +1,18 @@
 import { AxiosError } from 'axios';
-import { addRound, calculate, getBankTotal, listRounds, MOCK_CREDENTIALS, MOCK_OPERATOR } from './mockDb';
-import { round2 } from '@/utils/format';
+import {
+  addRound,
+  calculate,
+  currencyOf,
+  getBankBalances,
+  getBankTotal,
+  listRounds,
+  MOCK_CREDENTIALS,
+  MOCK_OPERATOR,
+} from './mockDb';
+import { CUP_MULTIPLIER, CUP_SENT_IN_THOUSANDS, CURRENCIES, DEFAULT_CURRENCY } from '@/config/app';
+import { round2, samePhone } from '@/utils/format';
 import { SIDE_KEYS } from '@/utils/regions';
+import { viradoFlags } from '@/utils/virado';
 
 /**
  * Adaptador de axios que simula el backend Express (contrato de `docs/API.md` del backend).
@@ -11,6 +22,10 @@ import { SIDE_KEYS } from '@/utils/regions';
  * Habla el MISMO contrato que el backend real (login `{ user, password }`, rondas con
  * `winnerColor` / `entries`, errores `{ error: { code, message } }`), de modo que `rounds.api.js`
  * y `auth.api.js` funcionan igual con el demo y con el servidor.
+ *
+ * Moneda (Readme v3): `calculate` y `distribute` reciben `currency` (CUP o USD; si falta, USD). Con
+ * `CUP_SENT_IN_THOUSANDS` los montos en CUP llegan en miles (20 = 20,000 CUP) y el demo hace la
+ * conversión, igual que se espera del backend; todo lo que devuelve va en montos reales.
  */
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -53,18 +68,25 @@ const hasBearer = (config) => {
 
 const upper = (value) => String(value ?? '').trim().toUpperCase();
 
+/** Moneda del cuerpo: si falta, USD (como antes de existir la moneda). */
+const readCurrency = (value) => (value == null || value === '' ? DEFAULT_CURRENCY : upper(value));
+
+/** Por cuánto se multiplica el monto recibido para tener el real: solo el CUP "en miles". */
+const amountFactor = (currency) => (currency === 'CUP' && CUP_SENT_IN_THOUSANDS ? CUP_MULTIPLIER : 1);
+
 /** Jugadas del backend (`bettorName`/`selectedColor`/`amountBet`) al shape que usa `mockDb.calculate`. */
-const toBettors = (entries) =>
+const toBettors = (entries, factor = 1) =>
   (Array.isArray(entries) ? entries : []).map((entry) => ({
     name: entry?.bettorName,
     phone: entry?.phone,
     side: upper(entry?.selectedColor),
-    amount: entry?.amountBet,
+    amount: round2(Number(entry?.amountBet) * factor),
   }));
 
 /** Valida el cuerpo de calculate / distribute con los mensajes del backend. */
-function validateRound({ winnerColor, entries }) {
+function validateRound({ winnerColor, currency, entries }) {
   if (!SIDE_KEYS.includes(upper(winnerColor))) return 'winnerColor inválido (esperado AZUL o BLANCO).';
+  if (!CURRENCIES.includes(readCurrency(currency))) return 'currency inválida (esperado CUP o USD).';
   if (!Array.isArray(entries) || entries.length === 0) return 'entries debe tener al menos una jugada.';
   const invalid = entries.find(
     (e) =>
@@ -75,17 +97,21 @@ function validateRound({ winnerColor, entries }) {
   return invalid ? 'Hay jugadas con datos incompletos.' : null;
 }
 
-/** Liquidación en la forma del backend. */
-function toCalculation({ region, winnerColor, entries }) {
+/** Liquidación en la forma del backend (montos reales, en la moneda de la ronda). */
+function toCalculation({ region, winnerColor, currency: rawCurrency, entries }) {
+  const currency = readCurrency(rawCurrency);
   const { operations, bankProfit, totalBet } = calculate({
     winner: upper(winnerColor),
-    bettors: toBettors(entries),
+    bettors: toBettors(entries, amountFactor(currency)),
   });
+  // Igual que el backend real, marca los "virados": el mismo teléfono apostando a los dos lados.
+  const virados = viradoFlags(operations);
 
   return {
     region: upper(region),
     winnerColor: upper(winnerColor),
-    entries: operations.map((op) => ({
+    currency,
+    entries: operations.map((op, index) => ({
       bettorName: op.name,
       phone: op.phone,
       selectedColor: op.side,
@@ -94,10 +120,26 @@ function toCalculation({ region, winnerColor, entries }) {
       netProfit: op.net,
       bankCut: op.bankCut,
       loss: op.lost,
+      virado: virados[index],
     })),
     totalMoved: totalBet,
     bankProfit,
   };
+}
+
+/** Mensajes de WhatsApp de una ronda: uno por apostador; quien "se vira" recibe uno solo con sus dos jugadas. */
+function countMessages(entries) {
+  const merged = new Set();
+  let messages = 0;
+  entries.forEach((entry, index) => {
+    if (merged.has(index)) return;
+    messages += 1;
+    if (!entry.virado) return;
+    entries.forEach((other, j) => {
+      if (j > index && other.virado && samePhone(entry.phone, other.phone)) merged.add(j);
+    });
+  });
+  return messages;
 }
 
 /** Ronda de ejemplo del demo en la forma del backend (el demo no guarda jugadas por ronda). */
@@ -109,6 +151,7 @@ function toBackendRound(round) {
     id: round.id,
     region: round.region,
     winnerColor: round.winner,
+    currency: currencyOf(round),
     photoUrl: null,
     bankProfit: round.bankProfit,
     totalMoved: round.totalBet,
@@ -150,9 +193,13 @@ export async function mockAdapter(config) {
   /* GET /api/bank/summary */
   if (method === 'GET' && path === '/api/bank/summary') {
     const completed = listRounds().filter((r) => r.status === 'COMPLETED');
+    const balances = getBankBalances();
     return buildResponse(config, 200, {
-      totalBalance: getBankTotal(),
-      totalMoved: round2(completed.reduce((sum, r) => sum + r.totalBet, 0)),
+      totalBalance: balances.USD, // número = USD, como antes de existir la moneda
+      balances, // { CUP, USD }: los dos contadores de la barra superior
+      totalMoved: round2(
+        completed.filter((r) => currencyOf(r) === DEFAULT_CURRENCY).reduce((sum, r) => sum + r.totalBet, 0),
+      ),
       roundsCount: completed.length,
       updatedAt: new Date().toISOString(),
     });
@@ -173,6 +220,7 @@ export async function mockAdapter(config) {
     const body = {
       region: form?.get?.('region'),
       winnerColor: form?.get?.('winnerColor'),
+      currency: form?.get?.('currency'),
       entries: parseJson(form?.get?.('entries'), []),
     };
 
@@ -180,7 +228,7 @@ export async function mockAdapter(config) {
     if (problem) throw httpError(config, 400, problem);
     if (!photo || typeof photo === 'string') throw httpError(config, 400, 'La foto del evento es obligatoria');
 
-    const { bankProfit, totalMoved } = toCalculation(body);
+    const { bankProfit, totalMoved, currency, entries: settled } = toCalculation(body);
     await sleep(500); // "enviando WhatsApp…"
     const round = addRound({
       region: upper(body.region),
@@ -188,12 +236,13 @@ export async function mockAdapter(config) {
       totalBet: totalMoved,
       bankProfit,
       bettorsCount: body.entries.length,
+      currency,
     });
     return buildResponse(config, 201, {
       replayed: false,
-      queued: body.entries.length,
-      bank: { totalBalance: getBankTotal() },
-      round: { id: round.id },
+      queued: countMessages(settled),
+      bank: { currency, totalBalance: getBankTotal(currency) },
+      round: { id: round.id, currency },
     });
   }
 

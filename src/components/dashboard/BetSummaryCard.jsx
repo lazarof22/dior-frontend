@@ -14,15 +14,19 @@ import ArrowOutwardRounded from '@mui/icons-material/ArrowOutwardRounded';
 import RemoveRounded from '@mui/icons-material/RemoveRounded';
 import DiorLogo from '@/components/common/DiorLogo';
 import GlassCard from '@/components/common/GlassCard';
+import { DEFAULT_CURRENCY } from '@/config/app';
 import { colors } from '@/theme/palette';
 import { formatMoney } from '@/utils/format';
 
 /**
  * Tarjeta derecha de la imagen: logotipo, "Monto Total Movido" y los dos botones de apuesta.
  * Los botones abren el diálogo "Crear Apuesta" con el primer apostador ya en ese lado.
+ * `totals` = { USD, CUP }: una línea por moneda con movimiento (si no hay ninguna, $0.00).
  */
-export default function BetSummaryCard({ region, total, loading, onBet }) {
+export default function BetSummaryCard({ region, totals, loading, onBet }) {
   const [collapsed, setCollapsed] = useState(false);
+  const withMovement = ['USD', 'CUP'].filter((code) => (totals?.[code] ?? 0) > 0);
+  const lines = withMovement.length ? withMovement : [DEFAULT_CURRENCY];
 
   return (
     <GlassCard
@@ -74,9 +78,17 @@ export default function BetSummaryCard({ region, total, loading, onBet }) {
         <Typography variant="h5" component="p" sx={{ lineHeight: 1.3 }}>
           Monto Total Movido
         </Typography>
-        <Typography variant="h5" component="p" aria-live="polite" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-          {loading ? <Skeleton width={170} sx={{ display: 'inline-block' }} /> : formatMoney(total)}
-        </Typography>
+        {loading ? (
+          <Typography variant="h5" component="p" aria-live="polite" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+            <Skeleton width={170} sx={{ display: 'inline-block' }} />
+          </Typography>
+        ) : (
+          lines.map((code) => (
+            <Typography key={code} variant="h5" component="p" aria-live="polite" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+              {formatMoney(totals?.[code] ?? 0, code)}
+            </Typography>
+          ))
+        )}
 
         <Stack direction="row" spacing={1.5} sx={{ mt: 3 }}>
           <Button

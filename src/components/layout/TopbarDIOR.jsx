@@ -53,14 +53,18 @@ const glassPill = {
 /**
  * Barra superior persistente (Readme §3.2):
  *  - logotipo DIOR a la izquierda (+ botón "Crear Apuesta")
- *  - a la derecha, píldora de alto contraste con el banco acumulado en tiempo real
+ *  - a la derecha, píldora de alto contraste con el banco acumulado en tiempo real (USD y CUP)
  *  - campana de notificaciones, menú del operador y buscador
  */
 export default function TopbarDIOR({ onMenu, showMenuButton = false, onCreate, search, onSearch }) {
   const { operator, logout } = useAuth();
-  const { total, loading } = useBank();
+  const { balances, loading } = useBank();
   const { items, unread, markAllRead } = useNotifications();
-  const animatedTotal = useCountUp(total);
+  const animatedUSD = useCountUp(balances?.USD);
+  const animatedCUP = useCountUp(balances?.CUP);
+  // El CUP se escribe en miles y casi siempre es entero: durante la animación no se muestran decimales
+  const shownCUP = Number.isInteger(balances?.CUP) ? Math.round(animatedCUP) : animatedCUP;
+  const waiting = loading && balances == null;
 
   const [bellAnchor, setBellAnchor] = useState(null);
   const [userAnchor, setUserAnchor] = useState(null);
@@ -114,7 +118,7 @@ export default function TopbarDIOR({ onMenu, showMenuButton = false, onCreate, s
         <Box
           role="status"
           aria-live="polite"
-          aria-label={`${BANK_LABEL}: ${formatMoney(total ?? 0)}`}
+          aria-label={`${BANK_LABEL}: ${formatMoney(balances?.USD ?? 0)} y ${formatMoney(balances?.CUP ?? 0, 'CUP')}`}
           sx={{
             ...glassPill,
             gap: 1.5,
@@ -149,9 +153,16 @@ export default function TopbarDIOR({ onMenu, showMenuButton = false, onCreate, s
             >
               {BANK_LABEL}
             </Typography>
-            <Typography sx={{ fontSize: 17, fontWeight: 800, lineHeight: 1.25, fontVariantNumeric: 'tabular-nums' }}>
-              {loading && total == null ? <Skeleton width={96} sx={{ display: 'inline-block' }} /> : formatMoney(animatedTotal)}
-            </Typography>
+            {/* Dos contadores: USD y CUP */}
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
+              <Typography sx={{ fontSize: 17, fontWeight: 800, lineHeight: 1.25, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                {waiting ? <Skeleton width={72} sx={{ display: 'inline-block' }} /> : formatMoney(animatedUSD)}
+              </Typography>
+              <Box component="span" aria-hidden sx={{ width: '1px', alignSelf: 'stretch', my: 0.5, backgroundColor: alpha(colors.mint, 0.4) }} />
+              <Typography sx={{ fontSize: 17, fontWeight: 800, lineHeight: 1.25, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                {waiting ? <Skeleton width={84} sx={{ display: 'inline-block' }} /> : formatMoney(shownCUP, 'CUP')}
+              </Typography>
+            </Box>
           </Box>
         </Box>
 

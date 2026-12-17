@@ -1,12 +1,25 @@
+import { CUP_MULTIPLIER } from '@/config/app';
+
 const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+const cupWhole = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
+const cupCents = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 const pad = (n) => String(n).padStart(2, '0');
 
-/** 10000 → "$10,000.00" */
-export const formatMoney = (value) => money.format(Number.isFinite(Number(value)) ? Number(value) : 0);
+/** 10000 → "$10,000.00" · formatMoney(20000, 'CUP') → "20,000 CUP" */
+export const formatMoney = (value, currency = 'USD') => {
+  const n = Number.isFinite(Number(value)) ? Number(value) : 0;
+  if (currency === 'CUP') return `${(Number.isInteger(n) ? cupWhole : cupCents).format(n)} CUP`;
+  return money.format(n);
+};
 
-/** formatSigned(95, '+') → "+$95.00" */
-export const formatSigned = (value, sign) => `${sign}${formatMoney(Math.abs(Number(value) || 0))}`;
+/** formatSigned(95, '+') → "+$95.00" · formatSigned(19000, '+', 'CUP') → "+19,000 CUP" */
+export const formatSigned = (value, sign, currency = 'USD') =>
+  `${sign}${formatMoney(Math.abs(Number(value) || 0), currency)}`;
+
+/** Monto escrito en el formulario → monto real: en CUP el número va en miles (20 → 20,000). */
+export const realAmount = (typed, currency) =>
+  round2(currency === 'CUP' ? (Number(typed) || 0) * CUP_MULTIPLIER : Number(typed) || 0);
 
 /** ISO → "13/03/24" */
 export const formatDate = (input) => {
@@ -60,6 +73,19 @@ export const cleanPhone = (value = '') => {
 };
 
 export const isValidPhone = (value) => /^\+?\d{8,15}$/.test(cleanPhone(value));
+
+/**
+ * ¿Es el mismo teléfono? Compara solo los dígitos y admite que uno lleve el prefijo del país
+ * y el otro no ("5 123 4567" y "+53 5 123 4567" son el mismo número).
+ */
+export const samePhone = (a, b) => {
+  const x = String(a ?? '').replace(/\D/g, '');
+  const y = String(b ?? '').replace(/\D/g, '');
+  if (!x || !y) return false;
+  if (x === y) return true;
+  const [short, long] = x.length <= y.length ? [x, y] : [y, x];
+  return short.length >= 7 && long.length - short.length <= 3 && long.endsWith(short);
+};
 
 export const formatFileSize = (bytes = 0) => {
   if (bytes < 1024) return `${bytes} B`;

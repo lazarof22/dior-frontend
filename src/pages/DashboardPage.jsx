@@ -21,7 +21,7 @@ import { useBank } from '@/context/BankContext';
 import { useNotifications } from '@/context/NotificationsContext';
 import useRegion from '@/hooks/useRegion';
 import { colors } from '@/theme/palette';
-import { formatMoney } from '@/utils/format';
+import { formatMoney, round2 } from '@/utils/format';
 import { REGION_LIST, REGIONS } from '@/utils/regions';
 
 /**
@@ -57,10 +57,16 @@ export default function DashboardPage() {
     };
   }, [regionCode, reloadKey]);
 
-  const totalMoved = useMemo(
-    () => history.rows.filter((r) => r.status === 'COMPLETED').reduce((sum, r) => sum + r.totalBet, 0),
-    [history.rows],
-  );
+  // Monto movido por moneda: el CUP y el USD no se pueden sumar entre sí
+  const totalsMoved = useMemo(() => {
+    const totals = { USD: 0, CUP: 0 };
+    history.rows
+      .filter((r) => r.status === 'COMPLETED')
+      .forEach((r) => {
+        totals[r.currency] = round2((totals[r.currency] ?? 0) + r.totalBet);
+      });
+    return totals;
+  }, [history.rows]);
 
   // "Distribuir" terminó bien: cierra el diálogo, actualiza el banco del header y añade la ronda al historial
   const handleDistributed = async ({ response, calculation }) => {
@@ -69,7 +75,7 @@ export default function DashboardPage() {
     setReloadKey((k) => k + 1);
     push({
       title: `Ronda distribuida · ${region.label}`,
-      body: `${response.messagesSent} mensajes enviados por WhatsApp. Banco +${formatMoney(calculation.bankProfit)}.`,
+      body: `${response.messagesSent} mensajes enviados por WhatsApp. Banco +${formatMoney(calculation.bankProfit, calculation.currency)}.`,
     });
     setToast({
       open: true,
@@ -160,7 +166,7 @@ export default function DashboardPage() {
       {/* Columna derecha */}
       <Fade in appear timeout={700}>
         <Stack spacing={3} sx={{ minWidth: 0 }}>
-          <BetSummaryCard region={region} total={totalMoved} loading={history.loading} onBet={openCreate} />
+          <BetSummaryCard region={region} totals={totalsMoved} loading={history.loading} onBet={openCreate} />
           <TotalAssetCard rows={history.rows} region={region} loading={history.loading} />
         </Stack>
       </Fade>

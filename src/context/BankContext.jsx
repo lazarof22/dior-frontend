@@ -6,17 +6,18 @@ import { BANK_POLL_MS } from '@/config/app';
 const BankContext = createContext(null);
 
 /**
- * Contador en vivo "BANCO ACUMULADO (5%)" (Readme §3.2).
+ * Contador en vivo "BANCO ACUMULADO (5%)" en CUP y USD (Readme §3.2 y v3 §4).
  * Se sincroniza con GET /api/bank/summary: al montar, cada 30 s y al volver a la pestaña.
  * `refresh()` se llama también tras "Distribuir" para actualizarlo al instante.
+ * `balances` = { CUP, USD }; `total` sigue siendo el de USD.
  */
 export function BankProvider({ children }) {
-  const [state, setState] = useState({ total: null, loading: true, error: null });
+  const [state, setState] = useState({ total: null, balances: null, loading: true, error: null });
 
   const refresh = useCallback(async () => {
     try {
-      const { total } = await getBankSummary();
-      setState({ total, loading: false, error: null });
+      const { total, balances } = await getBankSummary();
+      setState({ total, balances, loading: false, error: null });
     } catch (error) {
       setState((prev) => ({ ...prev, loading: false, error: getErrorMessage(error) }));
     }

@@ -1,12 +1,19 @@
-import { BANK_RATE, MOCK_CREDENTIALS as CREDENTIALS, STORAGE_KEYS } from '@/config/app';
+import {
+  BANK_RATE,
+  CURRENCIES,
+  DEFAULT_CURRENCY,
+  MOCK_CREDENTIALS as CREDENTIALS,
+  STORAGE_KEYS,
+} from '@/config/app';
 import { round2 } from '@/utils/format';
 
 /**
  * Base de datos simulada (solo se usa con VITE_USE_MOCK=true).
  *
  * - Las rondas de ejemplo se generan relativas a "ahora", así los filtros
- *   Hoy / 7 días / 30 días siempre tienen datos.
- * - Las rondas que crees con "Distribuir" se guardan en localStorage.
+ *   Hoy / 7 días / 30 días siempre tienen datos. Todas están en USD.
+ * - Las rondas que crees con "Distribuir" se guardan en localStorage, en USD o en CUP según la
+ *   moneda elegida. Las guardadas antes de existir la moneda no la traen: cuentan como USD.
  */
 
 export const MOCK_CREDENTIALS = CREDENTIALS ?? { username: 'operador', password: 'dior2026' };
@@ -42,6 +49,7 @@ const seedRounds = SEEDS.map(([id, region, ago, winner, totalBet, bettorsCount, 
   id,
   region,
   date: new Date(bootTime - ago).toISOString(),
+  currency: DEFAULT_CURRENCY,
   winner,
   totalBet,
   bettorsCount,
@@ -74,19 +82,27 @@ export const listRounds = (region) =>
     .filter((r) => !region || r.region === region)
     .sort((a, b) => new Date(b.date) - new Date(a.date));
 
-export const getBankTotal = () =>
+/** Moneda de una ronda del demo (las guardadas antes de existir la moneda eran USD). */
+export const currencyOf = (round) => (round?.currency === 'CUP' ? 'CUP' : DEFAULT_CURRENCY);
+
+/** Banco acumulado (5 %) de una moneda: suma lo retenido en las rondas distribuidas en esa moneda. */
+export const getBankTotal = (currency = DEFAULT_CURRENCY) =>
   round2(
     [...readDb().created, ...seedRounds]
-      .filter((r) => r.status === 'COMPLETED')
+      .filter((r) => r.status === 'COMPLETED' && currencyOf(r) === currency)
       .reduce((sum, r) => sum + r.bankProfit, 0),
   );
 
-export function addRound({ region, winner, totalBet, bankProfit, bettorsCount }) {
+/** { CUP, USD }: los dos contadores de la barra superior. */
+export const getBankBalances = () => Object.fromEntries(CURRENCIES.map((code) => [code, getBankTotal(code)]));
+
+export function addRound({ region, winner, totalBet, bankProfit, bettorsCount, currency = DEFAULT_CURRENCY }) {
   const db = readDb();
   const round = {
     id: `R-${db.seq}`,
     region,
     date: new Date().toISOString(),
+    currency,
     winner,
     totalBet,
     bettorsCount,

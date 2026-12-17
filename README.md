@@ -43,13 +43,19 @@ Depurar en Chrome desde VS Code: con `npm run dev` en marcha, pulsa **F5** (conf
 ### ¿Qué puedo probar en el modo demo?
 
 - **Login** de operador único (sin registro ni recuperación de contraseña).
-- **Banco acumulado (5 %)** en vivo en la barra superior.
+- **Banco acumulado (5 %)** en vivo en la barra superior, en **USD y CUP**.
 - Pestañas **República Dominicana** y **Cuba** (cada una con su historial).
-- **Crear Apuesta** → filas dinámicas de apostadores → ganador → **Realizar Cálculos** → resultados con
-  badges **GANÓ** (verde, neto = monto − 5 %) y **PERDIÓ** (rojo) → **Subir foto de la apuesta** → **Distribuir**.
+- **Crear Apuesta** → **moneda (CUP | USD)** → filas dinámicas de apostadores → ganador → **Realizar Cálculos** → resultados con
+  badges **GANÓ** (verde, neto = monto − 5 %) y **PERDIÓ** (rojo) → **vista previa de los 3 mensajes de WhatsApp** →
+  **Subir foto de la apuesta** → **Distribuir**.
   Al distribuir se actualiza el contador del banco y la ronda aparece en el historial.
+- En **CUP** el monto se escribe **en miles** (`20` = 20,000 CUP; la ayuda bajo el campo lo confirma). En USD, normal.
+- Si el mismo teléfono apuesta a los dos lados, las dos filas muestran **"Se vira (Ambos bandos)"**.
 - Historial con búsqueda, filtros (Todas / Completadas / Canceladas), paginación y "Ver todo".
 - Notificaciones, menú del operador y diseño adaptable (móvil con menú lateral tipo *drawer*).
+
+Las rondas de ejemplo del demo están en USD: crea una ronda en **CUP** para ver el contador de CUP, el historial y las
+tarjetas del panel en esa moneda (el selector USD | CUP de "Total Banco" aparece cuando hay rondas en las dos).
 
 Las rondas que crees en modo demo se guardan en el `localStorage` del navegador. Para borrarlas, ejecuta en la consola
 del navegador: `window.__diorMock.reset()` y recarga la página.
@@ -117,6 +123,28 @@ Convenciones:
 - El backend es quien sube la foto, guarda en PostgreSQL (Neon), envía los WhatsApp y suma al banco; el frontend solo
   refleja el resultado (actualiza el contador del encabezado y recarga el historial).
 
+### Moneda CUP / USD, "Se vira" y vista previa de WhatsApp (Readme v3)
+
+El Readme v3 añade un selector de moneda, el banco en CUP y USD, la etiqueta **"Se vira (Ambos bandos)"** y la vista
+previa de los 3 mensajes de WhatsApp. El Readme **no define el JSON exacto**, así que el frontend asume lo siguiente
+(todo está aislado en `src/api/rounds.api.js` y `src/config/app.js`; los nombres de campo vigentes de login, rondas e
+`Idempotency-Key` están en `src/api/*.js`, la tabla de arriba es el contrato inicial):
+
+| Qué | Cómo lo envía / lo lee el frontend |
+| --- | ---------------------------------- |
+| **Moneda de la ronda** | `calculate` y `distribute` envían `currency: "CUP"` o `"USD"` (en `distribute` va como un campo más del `multipart`). La respuesta puede devolver `currency`; si no, se usa la elegida. Una ronda del historial sin `currency` cuenta como **USD**. |
+| **Montos en CUP** | El operador escribe **miles** (`20` = 20,000 CUP) y el frontend envía **lo que se escribió** (`amountBet: 20`); el backend multiplica por 1000 ("Convierte CUP (miles) / USD"). Todo lo que devuelve el backend (`amountBet`, `netProfit`, `totalMoved`, `bankProfit`…) se interpreta como monto **real**. Si tu backend espera el monto real (20000), pon `CUP_SENT_IN_THOUSANDS = false` en `src/config/app.js` y el panel enviará 20000. |
+| **Aviso de unidades** | Antes de distribuir, el panel compara el `totalMoved` que devolvió el servidor con lo escrito (×1000 en CUP). Si no coinciden (p. ej. 30 vs 30,000 CUP) muestra un aviso amarillo. No bloquea nada: sirve para detectar enseguida un desajuste de unidades. |
+| **Banco en CUP y USD** | `GET /api/bank/summary`: se lee `balances: { CUP, USD }`, o `totalBalance: { CUP, USD }`, o campos planos (`totalBalanceCUP`, `totalBalanceUSD`). Si solo llega un `totalBalance` numérico se toma como USD y el CUP queda en 0. |
+| **"Se vira (Ambos bandos)"** | El frontend lo detecta solo: mismo teléfono (se ignoran espacios, guiones y el prefijo de país) en lados opuestos. Si el backend marca la jugada (`virado: true`, `isVirado: true` o `status: "VIRADO"`) también se respeta. |
+| **Mensajes de WhatsApp** | Si cada jugada trae `message` (el texto exacto que enviará el backend) la vista previa lo muestra tal cual. Si no, arma el texto con las plantillas de **`src/utils/whatsappMessages.js`**. |
+
+**Vista previa de los 3 mensajes** (`WhatsAppPreview.jsx`, dentro de los resultados): pestañas **GANÓ**, **PERDIÓ** y
+**SE VIRA** con el número de destinatarios de cada formato y una burbuja estilo WhatsApp con el texto. Quien se vira recibe
+**un solo mensaje** con sus dos jugadas y el resultado neto. Si nadie recibe un formato en esa ronda, se muestra un
+ejemplo. **Las plantillas actuales son provisionales**: para usar la redacción exacta del backend edita únicamente
+`src/utils/whatsappMessages.js` (o devuelve `message` en cada jugada y no hace falta tocar nada).
+
 ---
 
 ## 3. Estructura del proyecto
@@ -146,10 +174,10 @@ dior-frontend/
     ├── components/
     │   ├── layout/           # AppLayout · Sidebar · TopbarDIOR · ProtectedRoute
     │   ├── dashboard/        # EventHeroCard · BetSummaryCard · TotalAssetCard · AssetDonut
-    │   ├── rounds/           # CreateRoundPanel · CreateRoundDialog · ResultsList · PhotoDropzone · HistoryTable
+    │   ├── rounds/           # CreateRoundPanel · CreateRoundDialog · ResultsPreview · WhatsAppPreview · PhotoDropzone · HistoryTable
     │   └── common/           # DiorLogo · GlassCard · SideSelector
     ├── hooks/                # useRegion · useCountdown · useCountUp
-    ├── utils/                # format (dinero, fechas…) · regions · session
+    ├── utils/                # format (dinero y moneda, fechas…) · regions · session · virado ("Se vira") · whatsappMessages (textos de la vista previa)
     ├── config/               # app.js (constantes y .env) · events.js (eventos de ejemplo)
     └── assets/event-hero.jpg
 ```

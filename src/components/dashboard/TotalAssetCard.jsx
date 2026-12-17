@@ -8,6 +8,8 @@ import MenuItem from '@mui/material/MenuItem';
 import Select from '@mui/material/Select';
 import Skeleton from '@mui/material/Skeleton';
 import Stack from '@mui/material/Stack';
+import ToggleButton from '@mui/material/ToggleButton';
+import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
@@ -16,6 +18,7 @@ import KeyboardArrowDownRounded from '@mui/icons-material/KeyboardArrowDownRound
 import GlassCard from '@/components/common/GlassCard';
 import { SideDot } from '@/components/common/SideSelector';
 import AssetDonut from './AssetDonut';
+import { CURRENCIES, DEFAULT_CURRENCY } from '@/config/app';
 import { colors } from '@/theme/palette';
 import { formatMoney } from '@/utils/format';
 
@@ -55,14 +58,23 @@ const checkPill = {
 /**
  * "Total Asset" de la imagen → Balance del Banco de la región:
  * ganancia del 5 % en el período elegido y reparto del volumen apostado por ganador.
+ * Las rondas en CUP y en USD no se suman: si hay de las dos, aparece un selector de moneda.
  */
 export default function TotalAssetCard({ rows, region, loading }) {
   const [period, setPeriod] = useState('ALL');
   const [visible, setVisible] = useState({ AZUL: true, BLANCO: true, CANCELLED: true });
+  const [picked, setPicked] = useState(null);
+
+  const currencies = useMemo(() => CURRENCIES.filter((code) => rows.some((r) => r.currency === code)), [rows]);
+  const currency = currencies.includes(picked)
+    ? picked
+    : currencies.length === 0 || currencies.includes(DEFAULT_CURRENCY)
+      ? DEFAULT_CURRENCY
+      : currencies[0];
 
   const stats = useMemo(() => {
     const since = sinceFor(period);
-    const inPeriod = rows.filter((r) => new Date(r.date).getTime() >= since);
+    const inPeriod = rows.filter((r) => r.currency === currency && new Date(r.date).getTime() >= since);
     const completed = inPeriod.filter((r) => r.status === 'COMPLETED');
     const cancelled = inPeriod.filter((r) => r.status === 'CANCELLED');
     const wonBy = (side) => completed.filter((r) => r.winner === side);
@@ -71,7 +83,7 @@ export default function TotalAssetCard({ rows, region, loading }) {
       bank: sum(completed, 'bankProfit'),
       volume: { AZUL: sum(wonBy('AZUL'), 'totalBet'), BLANCO: sum(wonBy('BLANCO'), 'totalBet'), CANCELLED: sum(cancelled, 'totalBet') },
     };
-  }, [rows, period]);
+  }, [rows, period, currency]);
 
   // Etiquetas cortas (Azul / Blanco): el color ya identifica el lado en ambas regiones
   const filters = [
@@ -123,13 +135,29 @@ export default function TotalAssetCard({ rows, region, loading }) {
 
       <Stack direction="row" spacing={1.5} sx={{ mt: 2, alignItems: 'center' }}>
         <Typography sx={{ fontSize: 24, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
-          {loading ? <Skeleton width={120} sx={{ display: 'inline-block' }} /> : formatMoney(stats.bank)}
+          {loading ? <Skeleton width={120} sx={{ display: 'inline-block' }} /> : formatMoney(stats.bank, currency)}
         </Typography>
         <Chip
           size="small"
           label="5%"
           sx={{ height: 26, fontWeight: 800, color: '#D8FFFC', backgroundColor: colors.emerald }}
         />
+        {currencies.length > 1 && (
+          <ToggleButtonGroup
+            exclusive
+            size="small"
+            value={currency}
+            onChange={(_, next) => next && setPicked(next)}
+            aria-label="Moneda del balance"
+            sx={{ ml: 'auto !important' }}
+          >
+            {currencies.map((code) => (
+              <ToggleButton key={code} value={code} sx={{ px: 1.5, py: 0.25, fontSize: '0.75rem' }}>
+                {code}
+              </ToggleButton>
+            ))}
+          </ToggleButtonGroup>
+        )}
       </Stack>
 
       <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', mt: 2, mb: 2.25 }}>
@@ -159,7 +187,7 @@ export default function TotalAssetCard({ rows, region, loading }) {
       ) : (
         <AssetDonut
           segments={segments}
-          centerTop={formatMoney(shown)}
+          centerTop={formatMoney(shown, currency)}
           centerBottom={`${stats.rounds} ${stats.rounds === 1 ? 'ronda' : 'rondas'} en total`}
         />
       )}

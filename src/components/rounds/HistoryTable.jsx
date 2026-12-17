@@ -65,7 +65,7 @@ export default function HistoryTable({ rows, region, loading, error, onRetry, qu
         formatDate(r.date),
         region.sideLabels[r.winner] ?? r.winner,
         STATUS_CHIP[r.status]?.label,
-        formatMoney(r.totalBet),
+        formatMoney(r.totalBet, r.currency),
       ]
         .join(' ')
         .toLowerCase();
@@ -239,7 +239,10 @@ export default function HistoryTable({ rows, region, loading, error, onRetry, qu
                         </Typography>
                       </TableCell>
                       <TableCell align="center" sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
-                        {formatMoney(r.totalBet)}
+                        {/* En CUP el sufijo puede bajar de línea si la tabla va justa (1,250,000 CUP) */}
+                        <Box component="span" sx={{ whiteSpace: 'normal' }}>
+                          {formatMoney(r.totalBet, r.currency)}
+                        </Box>
                       </TableCell>
                       <TableCell align="center">
                         <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'center' }}>
@@ -256,7 +259,9 @@ export default function HistoryTable({ rows, region, loading, error, onRetry, qu
                         </Stack>
                       </TableCell>
                       <TableCell align="center" sx={{ ...hide, fontWeight: 700, color: r.bankProfit ? colors.mint : colors.textDisabled, fontVariantNumeric: 'tabular-nums' }}>
-                        {formatMoney(r.bankProfit)}
+                        <Box component="span" sx={{ whiteSpace: 'normal' }}>
+                          {formatMoney(r.bankProfit, r.currency)}
+                        </Box>
                       </TableCell>
                       <TableCell align="center">
                         <Chip
