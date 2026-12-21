@@ -1,35 +1,44 @@
 import { AxiosError } from 'axios';
 import {
-  addRound,
-  calculate,
-  currencyOf,
-  getBankBalances,
-  getBankTotal,
-  listRounds,
+  bankDelta,
+  createRound,
+  getRound,
+  getRounds,
   MOCK_CREDENTIALS,
   MOCK_OPERATOR,
+  presentRound,
+  recallIdempotency,
+  rememberIdempotency,
+  saveRound,
+  settlePending,
+  summarizeBank,
 } from './mockDb';
-import { CUP_MULTIPLIER, CUP_SENT_IN_THOUSANDS, CURRENCIES, DEFAULT_CURRENCY } from '@/config/app';
-import { round2, samePhone } from '@/utils/format';
-import { SIDE_KEYS } from '@/utils/regions';
-import { viradoFlags } from '@/utils/virado';
+import { ApiError, countMessages, diffMessages, settle, validateRoundBody, validationError } from './mockEngine';
+import { CURRENCIES, MAX_PHOTO_MB, PHOTO_TYPES, REASON_MAX } from '@/config/app';
+import { round2 } from '@/utils/format';
+import { normalizeSettlement } from '@/api/normalizers';
+import { buildMessages, phoneKey } from '@/utils/whatsappMessages';
 
 /**
- * Adaptador de axios que simula el backend Express (contrato de `docs/API.md` del backend).
- * Se activa con VITE_USE_MOCK=true. Responde con latencia artificial para que
- * se vean los estados de carga (Skeleton, LinearProgress, botones con spinner).
+ * Adaptador de axios que simula el backend Express del contrato v4 (modo demo: VITE_USE_MOCK=true).
+ * Responde con latencia artificial para que se vean los estados de carga y habla EXACTAMENTE el mismo contrato
+ * que el servidor real, así `rounds.api.js` y `auth.api.js` funcionan igual con el demo y con el backend:
  *
- * Habla el MISMO contrato que el backend real (login `{ user, password }`, rondas con
- * `winnerColor` / `entries`, errores `{ error: { code, message } }`), de modo que `rounds.api.js`
- * y `auth.api.js` funcionan igual con el demo y con el servidor.
+ *   POST   /api/auth/operator-login        → { token, tokenType, expiresIn, operator }
+ *   GET    /api/bank/summary               → totalBalanceCUP/USD, totalMovedCUP/USD, roundsCount, updatedAt
+ *   POST   /api/rounds/calculate           → liquidación (no escribe nada)
+ *   POST   /api/rounds/distribute          → multipart + Idempotency-Key → 201 { replayed, queued, bank, round }
+ *   GET    /api/rounds/history             → region, currency, voided, limit (1–100), offset → { rounds, pagination }
+ *   DELETE /api/rounds/:id                 → anulación lógica con motivo opcional
+ *   POST   /api/rounds/:id/edit/preview    → qué cambiaría (banco antes/después, mensajes a reenviar)
+ *   PUT    /api/rounds/:id                 → editar con expectedRevision (409 REVISION_MISMATCH / ROUND_VOIDED)
  *
- * Moneda (Readme v3): `calculate` y `distribute` reciben `currency` (CUP o USD; si falta, USD). Con
- * `CUP_SENT_IN_THOUSANDS` los montos en CUP llegan en miles (20 = 20,000 CUP) y el demo hace la
- * conversión, igual que se espera del backend; todo lo que devuelve va en montos reales.
+ * Errores con la forma del backend: `{ error: { code, message } }`. No implementa los endpoints opcionales
+ * `POST /api/rounds/:id/resend` ni `PATCH /api/rounds/:roundId/entries/:entryId/phone`.
  */
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const latency = (min = 350, max = 750) => sleep(min + Math.random() * (max - min));
+const latency = (min = 250, max = 600) => sleep(min + Math.random() * (max - min));
 
 const buildResponse = (config, status, data) => ({
   data,
@@ -40,223 +49,270 @@ const buildResponse = (config, status, data) => ({
   request: { mock: true },
 });
 
-const ERROR_CODES = { 400: 'VALIDATION_ERROR', 401: 'UNAUTHORIZED', 404: 'NOT_FOUND' };
-
 /** Error con la forma del backend: `{ error: { code, message } }`. */
-const httpError = (config, status, message) => {
-  const response = buildResponse(config, status, {
-    error: { code: ERROR_CODES[status] ?? 'ERROR', message },
-  });
-  const code = status >= 500 ? AxiosError.ERR_BAD_RESPONSE : AxiosError.ERR_BAD_REQUEST;
-  return new AxiosError(message, code, config, response.request, response);
+const httpError = (config, status, code, message) => {
+  const response = buildResponse(config, status, { error: { code, message } });
+  const axiosCode = status >= 500 ? AxiosError.ERR_BAD_RESPONSE : AxiosError.ERR_BAD_REQUEST;
+  return new AxiosError(message, axiosCode, config, response.request, response);
 };
 
 const parseJson = (raw, fallback = {}) => {
-  if (raw && typeof raw === 'object') return raw;
+  if (raw && typeof raw === 'object' && !(raw instanceof FormData)) return raw;
   try {
-    return JSON.parse(raw);
+    return JSON.parse(raw) ?? fallback;
   } catch {
     return fallback;
   }
 };
 
-const hasBearer = (config) => {
-  const headers = config.headers;
-  const value = headers?.Authorization ?? headers?.get?.('Authorization');
-  return typeof value === 'string' && value.startsWith('Bearer ');
-};
-
+const readHeader = (config, name) => config.headers?.get?.(name) ?? config.headers?.[name] ?? null;
+const hasBearer = (config) => String(readHeader(config, 'Authorization') ?? '').startsWith('Bearer ');
 const upper = (value) => String(value ?? '').trim().toUpperCase();
+const digitsOf = (value) => String(value ?? '').replace(/\D/g, '');
 
-/** Moneda del cuerpo: si falta, USD (como antes de existir la moneda). */
-const readCurrency = (value) => (value == null || value === '' ? DEFAULT_CURRENCY : upper(value));
+const notFound = () => new ApiError(404, 'NOT_FOUND', 'Ronda no encontrada.');
+const roundVoided = () => new ApiError(409, 'ROUND_VOIDED', 'La ronda ya está anulada.');
 
-/** Por cuánto se multiplica el monto recibido para tener el real: solo el CUP "en miles". */
-const amountFactor = (currency) => (currency === 'CUP' && CUP_SENT_IN_THOUSANDS ? CUP_MULTIPLIER : 1);
-
-/** Jugadas del backend (`bettorName`/`selectedColor`/`amountBet`) al shape que usa `mockDb.calculate`. */
-const toBettors = (entries, factor = 1) =>
-  (Array.isArray(entries) ? entries : []).map((entry) => ({
-    name: entry?.bettorName,
-    phone: entry?.phone,
-    side: upper(entry?.selectedColor),
-    amount: round2(Number(entry?.amountBet) * factor),
-  }));
-
-/** Valida el cuerpo de calculate / distribute con los mensajes del backend. */
-function validateRound({ winnerColor, currency, entries }) {
-  if (!SIDE_KEYS.includes(upper(winnerColor))) return 'winnerColor inválido (esperado AZUL o BLANCO).';
-  if (!CURRENCIES.includes(readCurrency(currency))) return 'currency inválida (esperado CUP o USD).';
-  if (!Array.isArray(entries) || entries.length === 0) return 'entries debe tener al menos una jugada.';
-  const invalid = entries.find(
-    (e) =>
-      !String(e?.bettorName ?? '').trim() ||
-      !(Number(e?.amountBet) > 0) ||
-      !SIDE_KEYS.includes(upper(e?.selectedColor)),
-  );
-  return invalid ? 'Hay jugadas con datos incompletos.' : null;
+function readReason(value) {
+  if (value == null || value === '') return null;
+  const text = String(value).trim();
+  if (text.length > REASON_MAX) throw validationError(`reason no puede superar ${REASON_MAX} caracteres.`);
+  return text || null;
 }
 
-/** Liquidación en la forma del backend (montos reales, en la moneda de la ronda). */
-function toCalculation({ region, winnerColor, currency: rawCurrency, entries }) {
-  const currency = readCurrency(rawCurrency);
-  const { operations, bankProfit, totalBet } = calculate({
-    winner: upper(winnerColor),
-    bettors: toBettors(entries, amountFactor(currency)),
+/** Jugadas listas para guardar: con id y el estado de su WhatsApp (los pendientes se encolan ahora). */
+function toStoredEntries(roundId, entries, previousByPhone = new Map(), resendKeys = new Set()) {
+  const now = new Date().toISOString();
+  return entries.map((entry, index) => {
+    const key = digitsOf(entry.phoneE164) || digitsOf(entry.phone);
+    const stored = { id: `${roundId}-${index + 1}`, ...entry, whatsappStatus: 'PENDING', whatsappError: null, queuedAt: now };
+
+    if (!entry.sendable) {
+      // El teléfono no resuelve a la región: la jugada se guarda igual, pero sin WhatsApp
+      stored.whatsappStatus = 'FAILED';
+      stored.whatsappError = 'invalid_phone';
+    } else if (!resendKeys.has(key) && previousByPhone.has(key)) {
+      // Teléfono cuyo mensaje no cambia en una edición: conserva su estado de envío
+      const { whatsappStatus, whatsappError, queuedAt } = previousByPhone.get(key);
+      Object.assign(stored, { whatsappStatus, whatsappError, queuedAt });
+    }
+    return stored;
   });
-  // Igual que el backend real, marca los "virados": el mismo teléfono apostando a los dos lados.
-  const virados = viradoFlags(operations);
-
-  return {
-    region: upper(region),
-    winnerColor: upper(winnerColor),
-    currency,
-    entries: operations.map((op, index) => ({
-      bettorName: op.name,
-      phone: op.phone,
-      selectedColor: op.side,
-      amountBet: op.amount,
-      status: op.won ? 'WON' : 'LOST',
-      netProfit: op.net,
-      bankCut: op.bankCut,
-      loss: op.lost,
-      virado: virados[index],
-    })),
-    totalMoved: totalBet,
-    bankProfit,
-  };
 }
 
-/** Mensajes de WhatsApp de una ronda: uno por apostador; quien "se vira" recibe uno solo con sus dos jugadas. */
-function countMessages(entries) {
-  const merged = new Set();
-  let messages = 0;
-  entries.forEach((entry, index) => {
-    if (merged.has(index)) return;
-    messages += 1;
-    if (!entry.virado) return;
-    entries.forEach((other, j) => {
-      if (j > index && other.virado && samePhone(entry.phone, other.phone)) merged.add(j);
-    });
+/* ───────────────────────── Rutas ───────────────────────── */
+
+function login(config) {
+  const { user, password } = parseJson(config.data);
+  const ok = String(user ?? '').trim().toLowerCase() === MOCK_CREDENTIALS.username && password === MOCK_CREDENTIALS.password;
+  if (!ok) throw new ApiError(401, 'INVALID_CREDENTIALS', 'Credenciales inválidas');
+  return [200, { token: `mock-token-${Date.now()}`, tokenType: 'Bearer', expiresIn: 28_800, operator: MOCK_OPERATOR }];
+}
+
+function calculate(config) {
+  return [200, settle(validateRoundBody(parseJson(config.data)))];
+}
+
+/** Valida la foto de "distribute" (JPG / PNG / WEBP, máximo 10 MB). */
+function checkPhoto(photo) {
+  if (!photo || typeof photo !== 'object' || typeof photo.size !== 'number') {
+    throw new ApiError(400, 'INVALID_UPLOAD', 'Falta la foto de la apuesta (campo "photo").');
+  }
+  if (!PHOTO_TYPES.includes(photo.type)) throw new ApiError(400, 'INVALID_UPLOAD', 'La foto debe ser JPG, PNG o WEBP.');
+  if (photo.size > MAX_PHOTO_MB * 1024 * 1024) throw new ApiError(400, 'INVALID_UPLOAD', `La foto no puede superar los ${MAX_PHOTO_MB} MB.`);
+}
+
+function distribute(config) {
+  const key = String(readHeader(config, 'Idempotency-Key') ?? '').trim();
+  if (!key) throw validationError('La cabecera Idempotency-Key es obligatoria.');
+
+  // Mismo intento (misma clave): se devuelve la ronda que ya existe, sin crear otra ni volver a encolar mensajes
+  const previous = recallIdempotency(key);
+  if (previous && getRound(previous)) {
+    return [200, { replayed: true, queued: 0, bank: summarizeBank(), round: presentRound(getRound(previous)) }];
+  }
+
+  const form = config.data;
+  if (!(form instanceof FormData)) throw validationError('distribute espera multipart/form-data.');
+  checkPhoto(form.get('photo'));
+
+  let entries;
+  try {
+    entries = JSON.parse(form.get('entries'));
+  } catch {
+    throw validationError('entries debe ser un JSON válido.');
+  }
+  const rate = form.get('exchangeRate');
+  const valid = validateRoundBody({
+    region: form.get('region'),
+    currency: form.get('currency'),
+    ...(rate != null ? { exchangeRate: rate } : {}),
+    winnerColor: form.get('winnerColor'),
+    entries,
   });
-  return messages;
-}
 
-/** Ronda de ejemplo del demo en la forma del backend (el demo no guarda jugadas por ronda). */
-function toBackendRound(round) {
-  const count = Math.max(0, Number(round.bettorsCount) || 0);
-  const each = count ? round2(round.totalBet / count) : 0;
-
-  return {
-    id: round.id,
-    region: round.region,
-    winnerColor: round.winner,
-    currency: currencyOf(round),
+  const settlement = settle(valid);
+  const round = createRound((id) => ({
+    id,
+    ...settlement,
+    entries: toStoredEntries(id, settlement.entries),
+    revision: 1,
+    createdAt: new Date().toISOString(),
+    editedAt: null,
+    voidedAt: null,
+    voidedReason: null,
     photoUrl: null,
-    bankProfit: round.bankProfit,
-    totalMoved: round.totalBet,
-    createdAt: round.date,
-    entries: Array.from({ length: count }, (_, index) => ({
-      id: `${round.id}-${index + 1}`,
-      bettorName: `Apostador ${index + 1}`,
-      phone: '',
-      phoneE164: null,
-      selectedColor: round.winner,
-      amountBet: each,
-      status: 'WON',
-      netProfit: round2(each * 0.95),
-      whatsappStatus: 'SENT',
-      whatsappError: null,
-    })),
-  };
+  }));
+  rememberIdempotency(key, round.id);
+
+  return [201, { replayed: false, queued: countMessages(round), bank: summarizeBank(), round: presentRound(round) }];
+}
+
+function history(config, query) {
+  const params = { ...Object.fromEntries(query), ...(config.params ?? {}) };
+
+  const region = params.region ? upper(params.region) : null;
+  if (region && !['RD', 'CUBA'].includes(region)) throw validationError('region inválida (esperado RD o CUBA).');
+  const currency = params.currency ? upper(params.currency) : null;
+  if (currency && !CURRENCIES.includes(currency)) throw validationError('currency inválida (esperado USD o CUP).');
+  const voided = params.voided === true || params.voided === 'true';
+
+  const limit = params.limit == null || params.limit === '' ? 20 : Number(params.limit);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw validationError('limit debe ser un entero entre 1 y 100.');
+  const offset = params.offset == null || params.offset === '' ? 0 : Number(params.offset);
+  if (!Number.isInteger(offset) || offset < 0) throw validationError('offset debe ser un entero mayor o igual que 0.');
+
+  const matching = getRounds().filter(
+    (round) => Boolean(round.voidedAt) === voided && (!region || round.region === region) && (!currency || round.currency === currency),
+  );
+  return [200, { rounds: matching.slice(offset, offset + limit).map(presentRound), pagination: { total: matching.length, limit, offset } }];
+}
+
+function voidRound(config, id) {
+  const { reason } = parseJson(config.data);
+  const text = readReason(reason);
+  const round = getRound(id);
+  if (!round) throw notFound();
+
+  // Repetir la anulación es seguro: devuelve la ronda ya anulada
+  if (round.voidedAt) return [200, { round: presentRound(round), bank: summarizeBank() }];
+
+  // Anular revierte de ESA moneda lo que la ronda aportó al banco; si no alcanza, el banco quedaría en negativo
+  const bank = summarizeBank();
+  const balance = bank[`totalBalance${round.currency}`];
+  if (round2(balance - round.bankProfit) < 0) {
+    throw new ApiError(409, 'BANK_REVERSAL_NEGATIVE', `No se puede anular: el banco en ${round.currency} quedaría en negativo.`);
+  }
+
+  const settled = settlePending(round);
+  const voided = saveRound({
+    ...settled,
+    voidedAt: new Date().toISOString(),
+    voidedReason: text,
+    // Los mensajes que seguían en cola se cancelan; a nadie se le avisa
+    entries: settled.entries.map((entry) =>
+      entry.whatsappStatus === 'PENDING' ? { ...entry, whatsappStatus: 'FAILED', whatsappError: 'round_voided' } : entry,
+    ),
+  });
+  return [200, { round: presentRound(voided), bank: summarizeBank() }];
+}
+
+/** La ronda con el cuerpo de la edición ya liquidado (todavía sin guardar). Si pasa a USD, se borra el cambio. */
+const applyEdit = (round, settlement) => ({ ...round, ...settlement, exchangeRate: settlement.exchangeRate ?? null });
+
+function editPreview(config, id) {
+  const round = getRound(id);
+  if (!round) throw notFound();
+  if (round.voidedAt) throw roundVoided();
+
+  const settlement = settle(validateRoundBody(parseJson(config.data)));
+  const edited = applyEdit(round, settlement);
+  const rounds = getRounds();
+  const before = summarizeBank(rounds);
+  const after = summarizeBank(rounds.map((item) => (item.id === round.id ? edited : item)));
+
+  return [
+    200,
+    {
+      roundId: round.id,
+      revision: round.revision,
+      settlement,
+      bank: { before, after, delta: bankDelta(before, after) },
+      messages: diffMessages(round, edited),
+    },
+  ];
+}
+
+function editRound(config, id) {
+  const body = parseJson(config.data);
+  const round = getRound(id);
+  if (!round) throw notFound();
+  if (round.voidedAt) throw roundVoided();
+
+  const settlement = settle(validateRoundBody(body));
+  if (!Number.isInteger(body.expectedRevision)) throw validationError('expectedRevision es obligatorio (entero).');
+  const reason = readReason(body.reason);
+  if (body.expectedRevision !== round.revision) {
+    throw new ApiError(409, 'REVISION_MISMATCH', 'La ronda cambió mientras la editabas: recargá');
+  }
+
+  const settled = settlePending(round);
+  const diff = diffMessages(settled, applyEdit(settled, settlement));
+  const resendKeys = new Set(diff.resend.map((item) => digitsOf(item.phone)));
+  const previousByPhone = new Map();
+  settled.entries.forEach((entry) => {
+    const key = digitsOf(entry.phoneE164) || digitsOf(entry.phone);
+    if (!previousByPhone.has(key)) previousByPhone.set(key, entry);
+  });
+
+  const updated = saveRound({
+    ...applyEdit(settled, settlement),
+    entries: toStoredEntries(round.id, settlement.entries, previousByPhone, resendKeys),
+    revision: round.revision + 1,
+    editedAt: new Date().toISOString(),
+    lastEditReason: reason,
+  });
+
+  // Mensajes de corrección encolados: uno por apuesta de cada teléfono afectado
+  const queued = buildMessages(normalizeSettlement(updated)).filter((message) => resendKeys.has(phoneKey(message.ops[0]))).length;
+  return [200, { round: presentRound(updated), bank: summarizeBank(), queued, messages: diff }];
+}
+
+/* ───────────────────────── Despacho ───────────────────────── */
+
+function route(config) {
+  const method = String(config.method ?? 'get').toUpperCase();
+  const url = new URL(config.url, 'http://mock.local');
+  const path = url.pathname;
+
+  if (method === 'POST' && path === '/api/auth/operator-login') return login(config);
+
+  // Todo lo demás exige sesión
+  if (!hasBearer(config)) throw new ApiError(401, 'UNAUTHORIZED', 'Falta el token del operador');
+
+  if (method === 'GET' && path === '/api/bank/summary') return [200, summarizeBank()];
+  if (method === 'POST' && path === '/api/rounds/calculate') return calculate(config);
+  if (method === 'POST' && path === '/api/rounds/distribute') return distribute(config);
+  if (method === 'GET' && path === '/api/rounds/history') return history(config, url.searchParams);
+
+  const byId = path.match(/^\/api\/rounds\/([^/]+)(\/edit\/preview)?$/);
+  if (byId) {
+    const id = decodeURIComponent(byId[1]);
+    if (method === 'DELETE' && !byId[2]) return voidRound(config, id);
+    if (method === 'PUT' && !byId[2]) return editRound(config, id);
+    if (method === 'POST' && byId[2]) return editPreview(config, id);
+  }
+
+  throw new ApiError(404, 'NOT_FOUND', `Ruta no encontrada: ${method} ${path}`);
 }
 
 export async function mockAdapter(config) {
   await latency();
-
-  const method = String(config.method ?? 'get').toUpperCase();
-  const path = new URL(config.url, 'http://mock.local').pathname;
-
-  /* POST /api/auth/operator-login   { user, password } */
-  if (method === 'POST' && path === '/api/auth/operator-login') {
-    const { user, password } = parseJson(config.data);
-    const ok =
-      String(user ?? '').trim().toLowerCase() === MOCK_CREDENTIALS.username &&
-      password === MOCK_CREDENTIALS.password;
-    if (!ok) throw httpError(config, 401, 'Credenciales inválidas');
-    return buildResponse(config, 200, { token: `mock-token-${Date.now()}`, user: MOCK_OPERATOR });
+  try {
+    const [status, data] = route(config);
+    return buildResponse(config, status, data);
+  } catch (error) {
+    if (error instanceof ApiError) throw httpError(config, error.status, error.code, error.message);
+    throw error;
   }
-
-  // Todo lo demás exige sesión
-  if (!hasBearer(config)) throw httpError(config, 401, 'Falta el token del operador');
-
-  /* GET /api/bank/summary */
-  if (method === 'GET' && path === '/api/bank/summary') {
-    const completed = listRounds().filter((r) => r.status === 'COMPLETED');
-    const balances = getBankBalances();
-    return buildResponse(config, 200, {
-      totalBalance: balances.USD, // número = USD, como antes de existir la moneda
-      balances, // { CUP, USD }: los dos contadores de la barra superior
-      totalMoved: round2(
-        completed.filter((r) => currencyOf(r) === DEFAULT_CURRENCY).reduce((sum, r) => sum + r.totalBet, 0),
-      ),
-      roundsCount: completed.length,
-      updatedAt: new Date().toISOString(),
-    });
-  }
-
-  /* POST /api/rounds/calculate */
-  if (method === 'POST' && path === '/api/rounds/calculate') {
-    const body = parseJson(config.data);
-    const problem = validateRound(body);
-    if (problem) throw httpError(config, 400, problem);
-    return buildResponse(config, 200, toCalculation(body));
-  }
-
-  /* POST /api/rounds/distribute  (multipart/form-data) */
-  if (method === 'POST' && path === '/api/rounds/distribute') {
-    const form = config.data;
-    const photo = typeof form?.get === 'function' ? form.get('photo') : null;
-    const body = {
-      region: form?.get?.('region'),
-      winnerColor: form?.get?.('winnerColor'),
-      currency: form?.get?.('currency'),
-      entries: parseJson(form?.get?.('entries'), []),
-    };
-
-    const problem = validateRound(body);
-    if (problem) throw httpError(config, 400, problem);
-    if (!photo || typeof photo === 'string') throw httpError(config, 400, 'La foto del evento es obligatoria');
-
-    const { bankProfit, totalMoved, currency, entries: settled } = toCalculation(body);
-    await sleep(500); // "enviando WhatsApp…"
-    const round = addRound({
-      region: upper(body.region),
-      winner: upper(body.winnerColor),
-      totalBet: totalMoved,
-      bankProfit,
-      bettorsCount: body.entries.length,
-      currency,
-    });
-    return buildResponse(config, 201, {
-      replayed: false,
-      queued: countMessages(settled),
-      bank: { currency, totalBalance: getBankTotal(currency) },
-      round: { id: round.id, currency },
-    });
-  }
-
-  /* GET /api/rounds/history?region= */
-  if (method === 'GET' && path === '/api/rounds/history') {
-    const rounds = listRounds(config.params?.region)
-      // El backend solo devuelve rondas distribuidas: no existe un estado de cancelación.
-      .filter((r) => r.status === 'COMPLETED')
-      .map(toBackendRound);
-    return buildResponse(config, 200, {
-      rounds,
-      pagination: { page: 1, pageSize: rounds.length, total: rounds.length },
-    });
-  }
-
-  throw httpError(config, 404, `Ruta no encontrada: ${method} ${path}`);
 }

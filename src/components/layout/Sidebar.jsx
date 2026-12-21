@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import Avatar from '@mui/material/Avatar';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
@@ -90,6 +91,11 @@ export default function Sidebar({ onCreate, onNavigate, variant = 'permanent' })
   const { error: bankError } = useBank();
   const [regionCode, setRegion] = useRegion();
   const [eventsOpen, setEventsOpen] = useState(true);
+  const navigate = useNavigate();
+  const onDashboard = useLocation().pathname === '/';
+
+  // Historial y Banco están en el dashboard: desde otra pantalla (Editar ronda) se vuelve a él y se baja hasta la sección
+  const goTo = (id) => () => (onDashboard ? scrollToId(id) : navigate({ pathname: '/', hash: `#${id}` }));
 
   const run = (fn) => () => {
     fn();
@@ -148,8 +154,8 @@ export default function Sidebar({ onCreate, onNavigate, variant = 'permanent' })
         <NavItem
           icon={<HomeRounded />}
           label="Dashboard"
-          selected
-          onClick={run(() => window.scrollTo({ top: 0, behavior: 'smooth' }))}
+          selected={onDashboard}
+          onClick={run(() => (onDashboard ? window.scrollTo({ top: 0, behavior: 'smooth' }) : navigate('/')))}
         />
 
         <NavItem
@@ -168,7 +174,7 @@ export default function Sidebar({ onCreate, onNavigate, variant = 'permanent' })
             {REGION_LIST.map((r) => (
               <ListItemButton
                 key={r.code}
-                selected={regionCode === r.code}
+                selected={onDashboard && regionCode === r.code}
                 onClick={run(() => {
                   setRegion(r.code);
                   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -192,11 +198,11 @@ export default function Sidebar({ onCreate, onNavigate, variant = 'permanent' })
         </Collapse>
 
         <NavItem icon={<CalculateRounded />} label="Calculadora" onClick={run(() => onCreate?.())} />
-        <NavItem icon={<EmojiEventsRounded />} label="Historial" onClick={run(() => scrollToId('historial'))} />
+        <NavItem icon={<EmojiEventsRounded />} label="Historial" onClick={run(goTo('historial'))} />
         <NavItem
           icon={<AccountBalanceRounded />}
           label="Banco"
-          onClick={run(() => scrollToId('banco'))}
+          onClick={run(goTo('banco'))}
           trailing={
             <Chip
               label="5%"

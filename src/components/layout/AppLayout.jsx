@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Outlet } from 'react-router-dom';
+import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import Box from '@mui/material/Box';
 import Drawer from '@mui/material/Drawer';
 import useMediaQuery from '@mui/material/useMediaQuery';
@@ -17,12 +17,21 @@ import { NotificationsProvider } from '@/context/NotificationsContext';
 export default function AppLayout() {
   const theme = useTheme();
   const isDesktop = useMediaQuery(theme.breakpoints.up('md'));
+  const navigate = useNavigate();
+  const onDashboard = useLocation().pathname === '/';
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [create, setCreate] = useState({ open: false, side: 'AZUL' });
 
-  const openCreate = useCallback((side = 'AZUL') => setCreate({ open: true, side }), []);
+  // "Crear Apuesta" vive en el dashboard: desde otra pantalla (p. ej. Editar ronda) se vuelve a él y se abre el diálogo
+  const openCreate = useCallback(
+    (side = 'AZUL') => {
+      setCreate({ open: true, side });
+      if (!onDashboard) navigate('/');
+    },
+    [onDashboard, navigate],
+  );
   const closeCreate = useCallback(() => setCreate((c) => ({ ...c, open: false })), []);
 
   // Al pasar a escritorio, el Drawer móvil debe cerrarse
@@ -61,7 +70,7 @@ export default function AppLayout() {
               onMenu={() => setDrawerOpen(true)}
               onCreate={() => openCreate()}
               search={search}
-              onSearch={setSearch}
+              onSearch={onDashboard ? setSearch : undefined}
             />
             <Outlet context={outletContext} />
           </Box>

@@ -1,0 +1,306 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link as RouterLink, useLocation, useNavigate, useParams } from 'react-router-dom';
+import Alert from '@mui/material/Alert';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Chip from '@mui/material/Chip';
+import Skeleton from '@mui/material/Skeleton';
+import Stack from '@mui/material/Stack';
+import Step from '@mui/material/Step';
+import StepLabel from '@mui/material/StepLabel';
+import Stepper from '@mui/material/Stepper';
+import Typography from '@mui/material/Typography';
+import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded';
+import RefreshRounded from '@mui/icons-material/RefreshRounded';
+import VisibilityRounded from '@mui/icons-material/VisibilityRounded';
+import GlassCard from '@/components/common/GlassCard';
+import EditPreviewPanel from '@/components/rounds/EditPreviewPanel';
+import RoundForm from '@/components/rounds/RoundForm';
+import { currencyLabel } from '@/components/rounds/SettlementView';
+import { findRound, previewRoundEdit, updateRound } from '@/api/rounds.api';
+import { getErrorCode, getErrorMessage, getErrorStatus } from '@/api/axiosClient';
+import { useBank } from '@/context/BankContext';
+import { useNotifications } from '@/context/NotificationsContext';
+import { clearStashedRound, readStashedRound, stashRound } from '@/utils/editRoundStore';
+import { formatDateTime, plural, shortId } from '@/utils/format';
+import { DEFAULT_REGION, REGIONS } from '@/utils/regions';
+
+const STALE_MESSAGE = 'La ronda cambió mientras la editabas: recargá la ronda para ver la última versión y volvé a aplicar tus cambios.';
+const VOIDED_MESSAGE = 'La ronda ya está anulada.';
+
+/** Valores iniciales del editor a partir de la ronda: lo que escribió el operador (USD), no el monto convertido. */
+const toInitial = (round) => ({
+  currency: round.currency,
+  rate: round.currency === 'CUP' && round.exchangeRate ? String(round.exchangeRate) : '',
+  winner: round.winner,
+  rows: round.operations.map((op) => ({ name: op.name, phone: op.phone, amount: String(op.rawAmount), side: op.side })),
+});
+
+/**
+ * La ronda a editar. El backend no tiene GET /api/rounds/:id, así que sale de (1) el estado del router
+ * (la fila del historial), (2) sessionStorage (si la pestaña se recargó) o (3) una búsqueda en el historial
+ * (enlace abierto "en frío"). `reload()` vuelve a buscarla en el historial para traer la última revisión.
+ */
+function useEditableRound(id, routeRound) {
+  const [state, setState] = useState(() => {
+    const known = [routeRound, readStashedRound(id)].find((round) => round && String(round.id) === String(id));
+    return known ? { status: 'ready', round: known, version: 0 } : { status: 'loading', round: null, version: 0 };
+  });
+
+  useEffect(() => {
+    if (state.status !== 'loading') return undefined;
+    let ignore = false;
+    findRound(id)
+      .then((found) => {
+        if (ignore) return;
+        if (found) stashRound(found.round);
+        setState(found ? { status: 'ready', round: found.round, version: 0 } : { status: 'notfound', round: null, version: 0 });
+      })
+      .catch((error) => {
+        if (!ignore) setState({ status: 'error', round: null, version: 0, message: getErrorMessage(error, 'No se pudo cargar la ronda.') });
+      });
+    return () => {
+      ignore = true;
+    };
+    // Solo al abrir la pantalla: los cambios posteriores de estado no deben repetir la búsqueda
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const reload = useCallback(async () => {
+    const found = await findRound(id);
+    if (!found) throw new Error('La ronda ya no aparece en el historial.');
+    stashRound(found.round);
+    setState((prev) => ({ status: 'ready', round: found.round, version: prev.version + 1 }));
+    return found.round;
+  }, [id]);
+
+  return { ...state, reload };
+}
+
+function BackToHistory({ region }) {
+  return (
+    <Button
+      component={RouterLink}
+      to={{ pathname: '/', search: `?region=${region}`, hash: '#historial' }}
+      startIcon={<ArrowBackRounded />}
+      color="inherit"
+      sx={{ alignSelf: 'flex-start' }}
+    >
+      Volver al historial
+    </Button>
+  );
+}
+
+/** Mensaje del intento de guardar según el código de error documentado (409 REVISION_MISMATCH / ROUND_VOIDED, 404, 400…). */
+function describeSaveError(error) {
+  const code = getErrorCode(error);
+  const status = getErrorStatus(error);
+  if (code === 'REVISION_MISMATCH') return { kind: 'stale', message: getErrorMessage(error, STALE_MESSAGE) };
+  if (code === 'ROUND_VOIDED') return { kind: 'voided', message: VOIDED_MESSAGE };
+  if (status === 404) return { kind: 'missing', message: 'La ronda ya no existe.' };
+  return { kind: 'error', message: getErrorMessage(error, 'No se pudo guardar la edición. Inténtalo de nuevo.') };
+}
+
+/**
+ * Editor y vista previa de una ronda concreta. Vive con `key={version}`: al recargar la ronda se vuelve a
+ * montar con los datos nuevos (formulario, región, paso y vista previa vuelven a cero).
+ */
+function EditorWorkspace({ round, onReload }) {
+  const navigate = useNavigate();
+  const { refresh: refreshBank } = useBank();
+  const { push } = useNotifications();
+
+  const [regionCode, setRegionCode] = useState(REGIONS[round.region] ? round.region : DEFAULT_REGION);
+  const region = REGIONS[regionCode];
+  const [preview, setPreview] = useState(null); // { request, data }
+  const [confirming, setConfirming] = useState(false);
+  const [saveError, setSaveError] = useState(null); // { kind, message }
+  const [reloading, setReloading] = useState(false);
+  const previewRef = useRef(null);
+  const initialRef = useRef(toInitial(round));
+
+  const step = preview ? 1 : 0;
+
+  const handlePreview = async (request) => {
+    setSaveError(null);
+    const data = await previewRoundEdit(round.id, request);
+    setPreview({ request, data });
+    setTimeout(() => previewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
+  };
+
+  const handleConfirm = async ({ reason }) => {
+    setConfirming(true);
+    setSaveError(null);
+    try {
+      // expectedRevision = la revisión con la que se cargó esta pantalla: si otra pestaña editó antes, el servidor responde 409
+      const result = await updateRound(round.id, { ...preview.request, expectedRevision: round.revision, reason });
+      clearStashedRound(round.id);
+      refreshBank();
+
+      const label = `#${shortId(round.id)}`;
+      const resent = result.messages.resend.length;
+      const detail = resent > 0 ? `Se reenviaron ${plural(result.queued, 'mensaje', 'mensajes')} de corrección.` : 'No hizo falta reenviar mensajes.';
+      push({ title: `Ronda ${label} editada`, body: detail });
+      navigate(
+        { pathname: '/', search: `?region=${result.round.region ?? preview.request.region}`, hash: '#historial' },
+        { replace: true, state: { flash: { severity: 'success', message: `Ronda ${label} editada (revisión ${result.round.revision ?? '—'}). ${detail}` } } },
+      );
+    } catch (error) {
+      setSaveError(describeSaveError(error));
+    } finally {
+      setConfirming(false);
+    }
+  };
+
+  const handleReload = async () => {
+    setReloading(true);
+    try {
+      await onReload();
+    } catch (error) {
+      setSaveError({ kind: 'error', message: getErrorMessage(error, 'No se pudo recargar la ronda.') });
+      setReloading(false);
+    }
+  };
+
+  const alertNode =
+    saveError &&
+    (saveError.kind === 'stale' ? (
+      <Alert
+        severity="warning"
+        data-testid="revision-mismatch"
+        action={
+          <Button color="inherit" size="small" startIcon={<RefreshRounded />} onClick={handleReload} loading={reloading}>
+            Recargar ronda
+          </Button>
+        }
+      >
+        {saveError.message}
+      </Alert>
+    ) : saveError.kind === 'voided' || saveError.kind === 'missing' ? (
+      <Alert
+        severity="error"
+        data-testid="round-voided"
+        action={
+          <Button component={RouterLink} to={{ pathname: '/', search: `?region=${round.region}`, hash: '#historial' }} color="inherit" size="small">
+            Volver al historial
+          </Button>
+        }
+      >
+        {saveError.message}
+      </Alert>
+    ) : (
+      <Alert severity="error">{saveError.message}</Alert>
+    ));
+
+  return (
+    <Stack spacing={3}>
+      <Stepper activeStep={step} sx={{ px: { xs: 0, sm: 1 } }}>
+        <Step completed={step > 0}>
+          <StepLabel>Apostadores</StepLabel>
+        </Step>
+        <Step>
+          <StepLabel>Vista previa y confirmación</StepLabel>
+        </Step>
+      </Stepper>
+
+      {/* El aviso de guardado también se ve en el paso 1 (p. ej. al volver a editar tras un 409) */}
+      {step === 0 && alertNode}
+
+      {/* El editor sigue montado (oculto) en el paso 2: al "Volver a editar" conserva todo lo escrito */}
+      <GlassCard elevation={0} sx={{ p: { xs: 2, sm: 3 }, display: step === 0 ? 'block' : 'none' }}>
+        <RoundForm
+          region={region}
+          onRegionChange={setRegionCode}
+          initial={initialRef.current}
+          title="Apostadores de la ronda"
+          subtitle="Corrige la región, la moneda y el cambio, el color ganador o los apostadores (puedes agregar y quitar) y mira la vista previa antes de guardar."
+          submitLabel="Vista previa de la edición"
+          submitIcon={<VisibilityRounded />}
+          describeError={(error) => describeSaveError(error).message}
+          onSubmit={handlePreview}
+          onChange={() => {
+            setPreview(null);
+            setSaveError(null);
+          }}
+        />
+      </GlassCard>
+
+      {preview && (
+        <GlassCard ref={previewRef} elevation={0} sx={{ p: { xs: 2, sm: 3 }, scrollMarginTop: 16 }}>
+          <EditPreviewPanel
+            preview={preview.data}
+            region={region}
+            confirming={confirming}
+            alert={alertNode}
+            onBack={() => {
+              setPreview(null);
+              setSaveError(null);
+            }}
+            onConfirm={handleConfirm}
+          />
+        </GlassCard>
+      )}
+    </Stack>
+  );
+}
+
+/**
+ * Pantalla "Editar ronda" (/rondas/:id/editar), en dos pasos:
+ *   1. el mismo editor de "Crear apuesta", precargado con la ronda (región, moneda, cambio, ganador y todos los
+ *      apostadores, con agregar y quitar) → "Vista previa de la edición" (POST …/edit/preview, no guarda nada);
+ *   2. la vista previa (banco antes → después, a quién se reenvía WhatsApp y por qué) y la confirmación
+ *      explícita → "Confirmar edición" (PUT con `expectedRevision`).
+ */
+export default function EditRoundPage({ id }) {
+  const location = useLocation();
+  const { status, round, version, message, reload } = useEditableRound(id, location.state?.round);
+  const backRegion = round?.region ?? DEFAULT_REGION;
+
+  return (
+    <Stack spacing={3} sx={{ maxWidth: 1040, minWidth: 0 }}>
+      <BackToHistory region={backRegion} />
+
+      <Box component="header">
+        <Typography variant="overline" sx={{ display: 'block', color: 'primary.main' }}>
+          {REGIONS[round?.region]?.label ?? 'Ronda'}
+        </Typography>
+        <Typography variant="h4" component="h1">
+          Editar ronda #{shortId(id)}
+        </Typography>
+        {round && (
+          <Stack direction="row" spacing={1} useFlexGap sx={{ mt: 1.25, flexWrap: 'wrap' }}>
+            <Chip size="small" variant="outlined" label={`Moneda: ${currencyLabel(round)}`} />
+            {round.revision != null && <Chip size="small" variant="outlined" label={`Revisión ${round.revision}`} data-testid="edit-revision" />}
+            <Chip size="small" variant="outlined" label={`Creada ${formatDateTime(round.date)}`} />
+            {round.editedAt && <Chip size="small" color="warning" variant="outlined" label={`Editada ${formatDateTime(round.editedAt)}`} />}
+          </Stack>
+        )}
+      </Box>
+
+      {status === 'loading' && (
+        <GlassCard elevation={0} sx={{ p: 3 }}>
+          <Skeleton width={220} height={32} />
+          <Skeleton variant="rounded" height={120} sx={{ mt: 2, borderRadius: '20px' }} />
+          <Skeleton variant="rounded" height={120} sx={{ mt: 1.5, borderRadius: '20px' }} />
+        </GlassCard>
+      )}
+
+      {status === 'error' && <Alert severity="error">{message}</Alert>}
+
+      {status === 'notfound' && (
+        <Alert severity="warning" data-testid="round-notfound">
+          No se encontró la ronda <strong>{id}</strong> en el historial. Puede que no exista o que se haya anulado hace tiempo.
+        </Alert>
+      )}
+
+      {status === 'ready' && round.voided && (
+        <Alert severity="warning" data-testid="round-voided">
+          <strong>{VOIDED_MESSAGE}</strong> Una ronda anulada no se puede editar
+          {round.voidedReason ? ` (motivo: «${round.voidedReason}»)` : ''}.
+        </Alert>
+      )}
+
+      {status === 'ready' && !round.voided && <EditorWorkspace key={version} round={round} onReload={reload} />}
+    </Stack>
+  );
+}

@@ -1,31 +1,37 @@
-import { CUP_MULTIPLIER } from '@/config/app';
-
-const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
-const cupWhole = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
-const cupCents = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+const cup = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const rate = new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 });
 
 const pad = (n) => String(n).padStart(2, '0');
 
-/** 10000 → "$10,000.00" · formatMoney(20000, 'CUP') → "20,000 CUP" */
+/**
+ * Importe con el formato de los mensajes: comas de millares y siempre dos decimales.
+ *   formatMoney(1234.5)          → "$1,234.50"
+ *   formatMoney(1234.5, 'CUP')   → "1,234.50 CUP"
+ */
 export const formatMoney = (value, currency = 'USD') => {
-  const n = Number.isFinite(Number(value)) ? Number(value) : 0;
-  if (currency === 'CUP') return `${(Number.isInteger(n) ? cupWhole : cupCents).format(n)} CUP`;
-  return money.format(n);
+  const n = Number(value) || 0; // NaN y -0 → 0
+  return currency === 'CUP' ? `${cup.format(n)} CUP` : usd.format(n);
 };
 
-/** formatSigned(95, '+') → "+$95.00" · formatSigned(19000, '+', 'CUP') → "+19,000 CUP" */
+/** formatSigned(95, '+') → "+$95.00" · formatSigned(19000, '+', 'CUP') → "+19,000.00 CUP" */
 export const formatSigned = (value, sign, currency = 'USD') =>
   `${sign}${formatMoney(Math.abs(Number(value) || 0), currency)}`;
 
-/** Monto escrito en el formulario → monto real: en CUP el número va en miles (20 → 20,000). */
-export const realAmount = (typed, currency) =>
-  round2(currency === 'CUP' ? (Number(typed) || 0) * CUP_MULTIPLIER : Number(typed) || 0);
+/** Tipo de cambio (CUP por 1 USD) con hasta 4 decimales: 1250.5 → "1,250.5" */
+export const formatRate = (value) => rate.format(Number(value) || 0);
 
 /** ISO → "13/03/24" */
 export const formatDate = (input) => {
   const d = new Date(input);
   if (Number.isNaN(d.getTime())) return '—';
   return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${String(d.getFullYear()).slice(-2)}`;
+};
+
+/** ISO → "13/03/24 14:32" */
+export const formatDateTime = (input) => {
+  const d = new Date(input);
+  return Number.isNaN(d.getTime()) ? '—' : `${formatDate(d)} ${formatTime(d)}`;
 };
 
 /** ISO → "14:32" */
@@ -92,6 +98,15 @@ export const formatFileSize = (bytes = 0) => {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 };
+
+/** Identificador largo → forma corta para mostrarlo: "f47ac10b-58cc-4372-a567-0e02b2c3d479" → "f47ac10b" */
+export const shortId = (id) => {
+  const text = String(id ?? '');
+  return text.length > 12 ? text.slice(0, 8) : text;
+};
+
+/** "1 jugada" / "3 jugadas" */
+export const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
 
 export const scrollToId = (id) =>
   document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });

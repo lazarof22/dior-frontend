@@ -1,12 +1,19 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router-dom';
 import CssBaseline from '@mui/material/CssBaseline';
 import { ThemeProvider } from '@mui/material/styles';
 import AppLayout from '@/components/layout/AppLayout';
 import ProtectedRoute from '@/components/layout/ProtectedRoute';
 import { AuthProvider } from '@/context/AuthContext';
 import DashboardPage from '@/pages/DashboardPage';
+import EditRoundPage from '@/pages/EditRoundPage';
 import OperatorLoginPage from '@/pages/OperatorLoginPage';
 import diorTheme from '@/theme/diorTheme';
+
+/** /rondas/:id/editar — con `key` para que cada ronda arranque con su propio estado. */
+function EditRoundRoute() {
+  const { id } = useParams();
+  return <EditRoundPage key={id} id={id} />;
+}
 
 export default function App() {
   return (
@@ -20,6 +27,7 @@ export default function App() {
             <Route element={<ProtectedRoute />}>
               <Route element={<AppLayout />}>
                 <Route index element={<DashboardPage />} />
+                <Route path="rondas/:id/editar" element={<EditRoundRoute />} />
               </Route>
             </Route>
 

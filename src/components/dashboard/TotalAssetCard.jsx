@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Checkbox from '@mui/material/Checkbox';
 import Chip from '@mui/material/Chip';
@@ -18,7 +19,9 @@ import KeyboardArrowDownRounded from '@mui/icons-material/KeyboardArrowDownRound
 import GlassCard from '@/components/common/GlassCard';
 import { SideDot } from '@/components/common/SideSelector';
 import AssetDonut from './AssetDonut';
-import { CURRENCIES, DEFAULT_CURRENCY } from '@/config/app';
+import { useBank } from '@/context/BankContext';
+import useRoundsVolume from '@/hooks/useRoundsVolume';
+import { BANK_RATE, CURRENCIES, DEFAULT_CURRENCY } from '@/config/app';
 import { colors } from '@/theme/palette';
 import { formatMoney } from '@/utils/format';
 
@@ -55,47 +58,50 @@ const checkPill = {
   '& .MuiFormControlLabel-label': { fontSize: '0.8125rem', fontWeight: 600 },
 };
 
-/**
- * "Total Asset" de la imagen → Balance del Banco de la región:
- * ganancia del 5 % en el período elegido y reparto del volumen apostado por ganador.
- * Las rondas en CUP y en USD no se suman: si hay de las dos, aparece un selector de moneda.
- */
-export default function TotalAssetCard({ rows, region, loading }) {
-  const [period, setPeriod] = useState('ALL');
-  const [visible, setVisible] = useState({ AZUL: true, BLANCO: true, CANCELLED: true });
-  const [picked, setPicked] = useState(null);
+const FILTERS = [
+  { key: 'AZUL', label: 'Azul', paint: 'azul' },
+  { key: 'BLANCO', label: 'Blanco', paint: 'blanco' },
+  { key: 'VOIDED', label: 'Anuladas', paint: 'hatch' },
+];
 
-  const currencies = useMemo(() => CURRENCIES.filter((code) => rows.some((r) => r.currency === code)), [rows]);
-  const currency = currencies.includes(picked)
-    ? picked
-    : currencies.length === 0 || currencies.includes(DEFAULT_CURRENCY)
-      ? DEFAULT_CURRENCY
-      : currencies[0];
+/**
+ * "Total Asset" de la imagen → "Total Banco":
+ *  - arriba, el banco acumulado (5 %) con las DOS cifras, USD y CUP, tal como las informa el backend
+ *    (nunca se suman entre sí);
+ *  - abajo, el volumen apostado de la región por color ganador, separado por moneda: el selector
+ *    USD | CUP elige qué moneda se dibuja y el gráfico no mezcla ni muestra CUP con "$".
+ */
+export default function TotalAssetCard({ region, reloadKey = 0 }) {
+  const { balances, loading: bankLoading } = useBank();
+  const [period, setPeriod] = useState('ALL');
+  const [currency, setCurrency] = useState(DEFAULT_CURRENCY);
+  const [visible, setVisible] = useState({ AZUL: true, BLANCO: true, VOIDED: true });
+
+  const volume = useRoundsVolume({ region: region.code, currency, reloadKey });
 
   const stats = useMemo(() => {
     const since = sinceFor(period);
-    const inPeriod = rows.filter((r) => r.currency === currency && new Date(r.date).getTime() >= since);
-    const completed = inPeriod.filter((r) => r.status === 'COMPLETED');
-    const cancelled = inPeriod.filter((r) => r.status === 'CANCELLED');
-    const wonBy = (side) => completed.filter((r) => r.winner === side);
+    const inPeriod = (list) => list.filter((r) => new Date(r.date).getTime() >= since);
+    const active = inPeriod(volume.active);
+    const voided = inPeriod(volume.voided);
+    const wonBy = (side) => active.filter((r) => r.winner === side);
     return {
-      rounds: inPeriod.length,
-      bank: sum(completed, 'bankProfit'),
-      volume: { AZUL: sum(wonBy('AZUL'), 'totalBet'), BLANCO: sum(wonBy('BLANCO'), 'totalBet'), CANCELLED: sum(cancelled, 'totalBet') },
+      rounds: active.length + voided.length,
+      volume: { AZUL: sum(wonBy('AZUL'), 'totalBet'), BLANCO: sum(wonBy('BLANCO'), 'totalBet'), VOIDED: sum(voided, 'totalBet') },
     };
-  }, [rows, period, currency]);
+  }, [volume.active, volume.voided, period]);
 
-  // Etiquetas cortas (Azul / Blanco): el color ya identifica el lado en ambas regiones
-  const filters = [
-    { key: 'AZUL', label: 'Azul', paint: 'azul' },
-    { key: 'BLANCO', label: 'Blanco', paint: 'blanco' },
-    { key: 'CANCELLED', label: 'Canceladas', paint: 'hatch' },
-  ];
-
-  const segments = filters
-    .filter((f) => visible[f.key])
-    .map((f) => ({ key: f.key, label: f.label, paint: f.paint, value: stats.volume[f.key] }));
+  const segments = FILTERS.filter((f) => visible[f.key]).map((f) => ({
+    key: f.key,
+    label: f.label,
+    paint: f.paint,
+    value: stats.volume[f.key],
+  }));
   const shown = segments.reduce((acc, s) => acc + s.value, 0);
+  const truncated =
+    volume.activeTotal > volume.active.length || volume.voidedTotal > volume.voided.length
+      ? `Gráfico con las últimas ${volume.limit} rondas de cada tipo (hay ${volume.activeTotal} activas y ${volume.voidedTotal} anuladas).`
+      : null;
 
   return (
     <GlassCard id="banco" elevation={0} sx={{ p: 3, scrollMarginTop: 24 }}>
@@ -104,19 +110,60 @@ export default function TotalAssetCard({ rows, region, loading }) {
           <Typography variant="h5" component="h3" noWrap>
             Total Banco
           </Typography>
-          <Tooltip title="Suma del 5% retenido en las rondas liquidadas de esta región durante el período elegido.">
+          <Tooltip
+            title={`Banco acumulado (${Math.round(BANK_RATE * 100)}%) de todas las rondas activas, en dólares y en pesos por separado. El gráfico reparte el volumen apostado de esta región según el color ganador.`}
+          >
             <IconButton size="small" aria-label="Ayuda sobre el balance del banco" sx={{ color: 'text.secondary' }}>
               <HelpRounded fontSize="small" />
             </IconButton>
           </Tooltip>
         </Stack>
+        <Chip
+          size="small"
+          label={`${Math.round(BANK_RATE * 100)}%`}
+          sx={{ height: 26, fontWeight: 800, color: '#D8FFFC', backgroundColor: colors.emerald }}
+        />
+      </Stack>
+
+      {/* Banco acumulado: una cifra por moneda, nunca sumadas */}
+      <Box role="group" aria-label="Banco acumulado en USD y CUP" sx={{ mt: 2 }}>
+        {CURRENCIES.map((code) => (
+          <Stack key={code} direction="row" sx={{ alignItems: 'baseline', justifyContent: 'space-between', gap: 1 }}>
+            <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 700, letterSpacing: '0.06em' }}>
+              {code}
+            </Typography>
+            <Typography
+              data-testid={`bank-card-${code}`}
+              sx={{ fontSize: 24, fontWeight: 700, fontVariantNumeric: 'tabular-nums', textAlign: 'right' }}
+            >
+              {bankLoading && !balances ? <Skeleton width={120} sx={{ display: 'inline-block' }} /> : formatMoney(balances?.[code] ?? 0, code)}
+            </Typography>
+          </Stack>
+        ))}
+      </Box>
+
+      {/* Controles del gráfico: moneda y período */}
+      <Stack direction="row" sx={{ mt: 2.5, alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+        <ToggleButtonGroup
+          exclusive
+          size="small"
+          value={currency}
+          onChange={(_, next) => next && setCurrency(next)}
+          aria-label="Moneda del gráfico"
+        >
+          {CURRENCIES.map((code) => (
+            <ToggleButton key={code} value={code} sx={{ px: 1.75, py: 0.4, fontSize: '0.75rem' }}>
+              {code}
+            </ToggleButton>
+          ))}
+        </ToggleButtonGroup>
 
         <Select
           size="small"
           value={period}
           onChange={(e) => setPeriod(e.target.value)}
           IconComponent={KeyboardArrowDownRounded}
-          inputProps={{ 'aria-label': 'Período del balance' }}
+          inputProps={{ 'aria-label': 'Período del gráfico' }}
           sx={{
             minWidth: 104,
             borderRadius: 999,
@@ -133,35 +180,8 @@ export default function TotalAssetCard({ rows, region, loading }) {
         </Select>
       </Stack>
 
-      <Stack direction="row" spacing={1.5} sx={{ mt: 2, alignItems: 'center' }}>
-        <Typography sx={{ fontSize: 24, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
-          {loading ? <Skeleton width={120} sx={{ display: 'inline-block' }} /> : formatMoney(stats.bank, currency)}
-        </Typography>
-        <Chip
-          size="small"
-          label="5%"
-          sx={{ height: 26, fontWeight: 800, color: '#D8FFFC', backgroundColor: colors.emerald }}
-        />
-        {currencies.length > 1 && (
-          <ToggleButtonGroup
-            exclusive
-            size="small"
-            value={currency}
-            onChange={(_, next) => next && setPicked(next)}
-            aria-label="Moneda del balance"
-            sx={{ ml: 'auto !important' }}
-          >
-            {currencies.map((code) => (
-              <ToggleButton key={code} value={code} sx={{ px: 1.5, py: 0.25, fontSize: '0.75rem' }}>
-                {code}
-              </ToggleButton>
-            ))}
-          </ToggleButtonGroup>
-        )}
-      </Stack>
-
       <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', mt: 2, mb: 2.25 }}>
-        {filters.map((f) => (
+        {FILTERS.map((f) => (
           <FormControlLabel
             key={f.key}
             sx={checkPill}
@@ -174,7 +194,7 @@ export default function TotalAssetCard({ rows, region, loading }) {
             }
             label={
               <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
-                {f.key !== 'CANCELLED' && <SideDot side={f.key} size={8} />}
+                {f.key !== 'VOIDED' && <SideDot side={f.key} size={8} />}
                 {f.label}
               </Box>
             }
@@ -182,7 +202,9 @@ export default function TotalAssetCard({ rows, region, loading }) {
         ))}
       </Stack>
 
-      {loading ? (
+      {volume.error ? (
+        <Alert severity="warning">No se pudo cargar el gráfico: {volume.error}</Alert>
+      ) : volume.loading ? (
         <Skeleton variant="rounded" height={170} sx={{ borderRadius: '22px' }} />
       ) : (
         <AssetDonut
@@ -191,6 +213,11 @@ export default function TotalAssetCard({ rows, region, loading }) {
           centerBottom={`${stats.rounds} ${stats.rounds === 1 ? 'ronda' : 'rondas'} en total`}
         />
       )}
+
+      <Typography variant="caption" sx={{ display: 'block', mt: 1.25, color: 'text.secondary' }}>
+        Volumen apostado en {currency} · {region.label}
+        {truncated ? ` · ${truncated}` : ''}
+      </Typography>
     </GlassCard>
   );
 }

@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useOutletContext } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useLocation, useNavigate, useOutletContext } from 'react-router-dom';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Fade from '@mui/material/Fade';
@@ -15,73 +15,126 @@ import EventHeroCard from '@/components/dashboard/EventHeroCard';
 import TotalAssetCard from '@/components/dashboard/TotalAssetCard';
 import CreateRoundDialog from '@/components/rounds/CreateRoundDialog';
 import HistoryTable from '@/components/rounds/HistoryTable';
-import { getHistory } from '@/api/rounds.api';
-import { getErrorMessage } from '@/api/axiosClient';
+import VoidRoundDialog from '@/components/rounds/VoidRoundDialog';
 import { useBank } from '@/context/BankContext';
 import { useNotifications } from '@/context/NotificationsContext';
 import useRegion from '@/hooks/useRegion';
+import useRoundsHistory from '@/hooks/useRoundsHistory';
+import { DEFAULT_PAGE_SIZE } from '@/config/app';
 import { colors } from '@/theme/palette';
-import { formatMoney, round2 } from '@/utils/format';
+import { stashRound } from '@/utils/editRoundStore';
+import { formatMoney, plural, scrollToId, shortId } from '@/utils/format';
 import { REGION_LIST, REGIONS } from '@/utils/regions';
 
 /**
  * Vista principal (Readme §3.3): <Tabs> por región — República Dominicana y Cuba —
- * con el evento activo, el botón de apuesta, el balance del banco y el historial de rondas
- * de la región elegida (GET /api/rounds/history).
+ * con el evento activo, el botón de apuesta, el banco (USD y CUP) y el historial de rondas paginado
+ * (GET /api/rounds/history) desde donde se edita o se anula cada ronda.
  */
 export default function DashboardPage() {
   const { search, createOpen, createSide, openCreate, closeCreate } = useOutletContext();
-  const { refresh: refreshBank } = useBank();
+  const { refresh: refreshBank, moved, loading: bankLoading } = useBank();
   const { push } = useNotifications();
+  const navigate = useNavigate();
+  const location = useLocation();
 
   const [regionCode, setRegion] = useRegion();
   const region = REGIONS[regionCode];
 
-  const [history, setHistory] = useState({ rows: [], loading: true, error: null });
+  /* ───────────── Filtros y paginación del historial ─────────────
+   * La región del filtro sigue a la pestaña: al cambiar de pestaña vuelve a ser la de la pestaña.
+   * La página se reinicia sola cuando cambia cualquier filtro o el tamaño de página (la "firma" cambia). */
+  const [regionPick, setRegionPick] = useState({ tab: regionCode, value: regionCode });
+  const historyRegion = regionPick.tab === regionCode ? regionPick.value : regionCode;
+  const [currencyFilter, setCurrencyFilter] = useState('ALL');
+  const [voidedOnly, setVoidedOnly] = useState(false);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const signature = [historyRegion, currencyFilter, voidedOnly, pageSize].join('|');
+  const [pageState, setPageState] = useState({ signature, page: 0 });
+  const page = pageState.signature === signature ? pageState.page : 0;
+  const setPage = (next) => setPageState({ signature, page: next });
+
   const [reloadKey, setReloadKey] = useState(0);
   const [toast, setToast] = useState({ open: false, severity: 'success', message: '' });
+  const [voidState, setVoidState] = useState({ open: false, round: null });
 
-  // Historial de la región activa
+  const history = useRoundsHistory({
+    region: historyRegion === 'ALL' ? undefined : historyRegion,
+    currency: currencyFilter === 'ALL' ? undefined : currencyFilter,
+    voided: voidedOnly,
+    limit: pageSize,
+    offset: page * pageSize,
+    reloadKey,
+  });
+
+  // Si al anular la última ronda de la última página esta se queda vacía, se vuelve a la última que existe
   useEffect(() => {
-    let ignore = false;
-    setHistory((h) => ({ ...h, loading: true, error: null }));
-    getHistory({ region: regionCode })
-      .then((rows) => !ignore && setHistory({ rows, loading: false, error: null }))
-      .catch(
-        (error) =>
-          !ignore &&
-          setHistory({ rows: [], loading: false, error: getErrorMessage(error, 'No se pudo cargar el historial.') }),
-      );
-    return () => {
-      ignore = true;
-    };
-  }, [regionCode, reloadKey]);
+    if (history.loading || history.error || page === 0) return;
+    const last = Math.max(0, Math.ceil(history.total / pageSize) - 1);
+    if (page > last) setPageState({ signature, page: last });
+  }, [history.loading, history.error, history.total, page, pageSize, signature]);
 
-  // Monto movido por moneda: el CUP y el USD no se pueden sumar entre sí
-  const totalsMoved = useMemo(() => {
-    const totals = { USD: 0, CUP: 0 };
-    history.rows
-      .filter((r) => r.status === 'COMPLETED')
-      .forEach((r) => {
-        totals[r.currency] = round2((totals[r.currency] ?? 0) + r.totalBet);
-      });
-    return totals;
-  }, [history.rows]);
+  // Aviso que deja la pantalla de edición al volver aquí (router state) y salto a #historial / #banco
+  useEffect(() => {
+    const flash = location.state?.flash;
+    if (!flash) return;
+    setToast({ open: true, severity: flash.severity ?? 'success', message: flash.message });
+    navigate({ pathname: location.pathname, search: location.search, hash: location.hash }, { replace: true, state: null });
+  }, [location, navigate]);
 
-  // "Distribuir" terminó bien: cierra el diálogo, actualiza el banco del header y añade la ronda al historial
+  useEffect(() => {
+    const id = location.hash.replace('#', '');
+    if (!id) return undefined;
+    const timer = setTimeout(() => scrollToId(id), 150);
+    return () => clearTimeout(timer);
+  }, [location.hash]);
+
+  const refreshAll = () => {
+    refreshBank();
+    setReloadKey((key) => key + 1);
+  };
+
+  const showToast = (severity, message) => setToast({ open: true, severity, message });
+
+  const handleFilters = (patch) => {
+    if ('region' in patch) setRegionPick({ tab: regionCode, value: patch.region });
+    if ('currency' in patch) setCurrencyFilter(patch.currency);
+    if ('voided' in patch) setVoidedOnly(patch.voided);
+  };
+
+  // "Distribuir" terminó bien: cierra el diálogo, actualiza el banco y añade la ronda al historial
   const handleDistributed = async ({ response, calculation }) => {
     closeCreate();
-    refreshBank();
-    setReloadKey((k) => k + 1);
+    setVoidedOnly(false);
+    setPage(0);
+    refreshAll();
+
+    if (response.replayed) {
+      // Reintento con la misma Idempotency-Key: el backend devolvió la ronda que ya existía
+      push({ title: 'Distribución ya registrada', body: 'La ronda ya existía: no se creó otra ni se repitieron los mensajes.' });
+      showToast('info', 'Esa distribución ya estaba registrada (reintento): no se creó otra ronda ni se repitieron los mensajes.');
+      return;
+    }
+
     push({
       title: `Ronda distribuida · ${region.label}`,
-      body: `${response.messagesSent} mensajes enviados por WhatsApp. Banco +${formatMoney(calculation.bankProfit, calculation.currency)}.`,
+      body: `${plural(response.queued, 'mensaje en cola', 'mensajes en cola')} de WhatsApp. Banco +${formatMoney(calculation.bankProfit, calculation.currency)}.`,
     });
-    setToast({
-      open: true,
-      severity: 'success',
-      message: `${response.message} ${response.messagesSent} mensajes enviados por WhatsApp.`,
-    });
+    showToast('success', `Ronda distribuida. Se encolaron ${plural(response.queued, 'mensaje', 'mensajes')} de WhatsApp.`);
+  };
+
+  const handleEdit = (round) => {
+    stashRound(round); // no existe GET /api/rounds/:id: la pantalla recibe la ronda desde aquí
+    navigate(`/rondas/${encodeURIComponent(round.id)}/editar`, { state: { round } });
+  };
+
+  const handleVoided = ({ round, target }) => {
+    setVoidState((state) => ({ ...state, open: false }));
+    refreshAll();
+    const bankCut = formatMoney(round?.bankProfit ?? target.bankProfit, target.currency);
+    const label = `#${shortId(target.id)}`;
+    push({ title: `Ronda ${label} anulada`, body: `Se revirtieron ${bankCut} del banco en ${target.currency}.` });
+    showToast('success', `Ronda ${label} anulada. Se revirtieron ${bankCut} del banco en ${target.currency}.`);
   };
 
   return (
@@ -153,12 +206,21 @@ export default function DashboardPage() {
           </Stack>
 
           <HistoryTable
-            rows={history.rows}
-            region={region}
+            rounds={history.rounds}
+            total={history.total}
             loading={history.loading}
             error={history.error}
-            onRetry={() => setReloadKey((k) => k + 1)}
+            onRetry={() => setReloadKey((key) => key + 1)}
+            region={region}
+            filters={{ region: historyRegion, currency: currencyFilter, voided: voidedOnly }}
+            onFiltersChange={handleFilters}
+            page={page}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
             query={search}
+            onEdit={handleEdit}
+            onVoid={(round) => setVoidState({ open: true, round })}
           />
         </Stack>
       </Fade>
@@ -166,8 +228,8 @@ export default function DashboardPage() {
       {/* Columna derecha */}
       <Fade in appear timeout={700}>
         <Stack spacing={3} sx={{ minWidth: 0 }}>
-          <BetSummaryCard region={region} totals={totalsMoved} loading={history.loading} onBet={openCreate} />
-          <TotalAssetCard rows={history.rows} region={region} loading={history.loading} />
+          <BetSummaryCard region={region} moved={moved} loading={bankLoading} onBet={openCreate} />
+          <TotalAssetCard region={region} reloadKey={reloadKey} />
         </Stack>
       </Fade>
 
@@ -179,9 +241,16 @@ export default function DashboardPage() {
         onDistributed={handleDistributed}
       />
 
+      <VoidRoundDialog
+        open={voidState.open}
+        round={voidState.round}
+        onClose={() => setVoidState((state) => ({ ...state, open: false }))}
+        onVoided={handleVoided}
+      />
+
       <Snackbar
         open={toast.open}
-        autoHideDuration={6000}
+        autoHideDuration={7000}
         onClose={(_, reason) => reason !== 'clickaway' && setToast((t) => ({ ...t, open: false }))}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
       >

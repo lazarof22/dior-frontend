@@ -14,8 +14,12 @@ import { useTheme } from '@mui/material/styles';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import CreateRoundPanel from './CreateRoundPanel';
 import ResultsPreview from './ResultsPreview';
-import { distributeRound } from '@/api/rounds.api';
-import { getErrorMessage } from '@/api/axiosClient';
+import { distributeRound, newIdempotencyKey } from '@/api/rounds.api';
+import { getErrorMessage, getErrorStatus, hasNoResponse } from '@/api/axiosClient';
+
+const NO_RESPONSE =
+  'No se recibió respuesta del servidor. Revisa tu conexión y que el backend esté encendido. Si la ronda ya se había creado, no pasa nada: ' +
+  'pulsa «Distribuir» otra vez y el backend reconocerá el reintento (no duplica la ronda ni repite los mensajes de WhatsApp).';
 
 /**
  * Diálogo "+ Crear Apuesta": paso 1 = CreateRoundPanel (formulario + cálculo),
@@ -32,6 +36,10 @@ export default function CreateRoundDialog({ open, onClose, region, initialSide =
   const [distributing, setDistributing] = useState(false);
   const [error, setError] = useState(null);
   const resultsRef = useRef(null);
+  // Intento de distribución en curso: { signature, key }. Cada intento lleva su propia Idempotency-Key y
+  // un reintento IDÉNTICO (mismos datos y misma foto) reutiliza la misma, para que el backend nunca cree
+  // dos rondas si la primera respuesta se perdió.
+  const attemptRef = useRef(null);
 
   const handleClose = () => {
     if (!distributing) onClose();
@@ -48,15 +56,23 @@ export default function CreateRoundDialog({ open, onClose, region, initialSide =
     if (!result) return;
     setDistributing(true);
     setError(null);
+
+    const signature = JSON.stringify([result.request, photo?.name, photo?.size, photo?.lastModified]);
+    if (attemptRef.current?.signature !== signature) attemptRef.current = { signature, key: newIdempotencyKey() };
+
     try {
-      const response = await distributeRound({
-        ...result.request,
-        calculationId: result.calculation.calculationId,
-        photo,
-      });
+      const response = await distributeRound({ ...result.request, photo, idempotencyKey: attemptRef.current.key });
+      attemptRef.current = null; // distribuida: el siguiente intento será otro y usará una clave nueva
       await onDistributed?.({ response, calculation: result.calculation });
     } catch (e) {
-      setError(getErrorMessage(e, 'No se pudo distribuir la ronda. Inténtalo de nuevo.'));
+      // Si el servidor rechazó la petición (4xx) el intento terminó: el próximo lleva clave nueva. Si el
+      // resultado es incierto (sin respuesta, tiempo agotado, 5xx), se conserva la clave para reintentar.
+      const status = getErrorStatus(e);
+      if (status >= 400 && status < 500) attemptRef.current = null;
+      const message = getErrorMessage(e, 'No se pudo distribuir la ronda. Inténtalo de nuevo.');
+      if (hasNoResponse(e)) setError(NO_RESPONSE);
+      else if (status >= 500) setError(`${message} Puedes volver a pulsar «Distribuir»: reintentar no duplica la ronda.`);
+      else setError(message);
     } finally {
       setDistributing(false);
     }

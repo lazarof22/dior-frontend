@@ -3,8 +3,8 @@ import axiosClient from './axiosClient';
 /**
  * POST /api/auth/operator-login   (Readme §3.1 / §4)
  * Body: { username, password }
- * Respuesta esperada: { token, operator?: { name, username } }
- * (también se aceptan accessToken / access_token y `user` en lugar de `operator`)
+ * Respuesta del backend: { token, tokenType, expiresIn, operator } — `operator` puede ser un objeto
+ * ({ name, username }) o solo el nombre. También se aceptan accessToken / access_token y `user`.
  */
 export async function operatorLogin({ username, password }) {
   const { data } = await axiosClient.post('/api/auth/operator-login', { user: username, password });
@@ -13,7 +13,8 @@ export async function operatorLogin({ username, password }) {
   const token = body.token ?? body.accessToken ?? body.access_token;
   if (!token) throw new Error('La respuesta del servidor no incluye un token de acceso.');
 
-  const operator = body.operator ?? body.user ?? {};
+  const raw = body.operator ?? body.user ?? {};
+  const operator = typeof raw === 'string' ? { name: raw } : raw;
   return {
     token,
     operator: {

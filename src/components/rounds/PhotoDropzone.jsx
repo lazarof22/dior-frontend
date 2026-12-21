@@ -8,7 +8,7 @@ import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import CloudUploadRounded from '@mui/icons-material/CloudUploadRounded';
-import { MAX_PHOTO_MB } from '@/config/app';
+import { MAX_PHOTO_MB, PHOTO_TYPES } from '@/config/app';
 import { colors } from '@/theme/palette';
 import { formatFileSize } from '@/utils/format';
 
@@ -35,8 +35,8 @@ export default function PhotoDropzone({ file, onChange, required = false, disabl
 
   const accept = (candidate) => {
     if (!candidate) return;
-    if (!candidate.type.startsWith('image/')) {
-      setError('El archivo debe ser una imagen (JPG, PNG o WEBP).');
+    if (!PHOTO_TYPES.includes(candidate.type)) {
+      setError('La foto debe ser JPG, PNG o WEBP.');
       return;
     }
     if (candidate.size > MAX_PHOTO_MB * 1024 * 1024) {
@@ -54,7 +54,7 @@ export default function PhotoDropzone({ file, onChange, required = false, disabl
       <input
         ref={inputRef}
         type="file"
-        accept="image/*"
+        accept={PHOTO_TYPES.join(',')}
         hidden
         onChange={(e) => {
           accept(e.target.files?.[0]);

@@ -1,19 +1,19 @@
-import {
-  BANK_RATE,
-  CURRENCIES,
-  DEFAULT_CURRENCY,
-  MOCK_CREDENTIALS as CREDENTIALS,
-  STORAGE_KEYS,
-} from '@/config/app';
+import heroUrl from '@/assets/event-hero.jpg';
+import { MOCK_CREDENTIALS as CREDENTIALS, STORAGE_KEYS } from '@/config/app';
 import { round2 } from '@/utils/format';
+import { settle } from './mockEngine';
 
 /**
- * Base de datos simulada (solo se usa con VITE_USE_MOCK=true).
+ * Base de datos del backend simulado (solo se usa con VITE_USE_MOCK=true).
  *
- * - Las rondas de ejemplo se generan relativas a "ahora", así los filtros
- *   Hoy / 7 días / 30 días siempre tienen datos. Todas están en USD.
- * - Las rondas que crees con "Distribuir" se guardan en localStorage, en USD o en CUP según la
- *   moneda elegida. Las guardadas antes de existir la moneda no la traen: cuentan como USD.
+ *  - ~30 rondas de ejemplo, generadas con una semilla fija y fechas relativas a "ahora" (así siempre hay
+ *    datos recientes y hay más de 20 para probar la paginación): USD y CUP con distintos cambios, dos regiones,
+ *    3 anuladas, 3 editadas (revisión 2), un teléfono que "se viró", teléfonos sin WhatsApp y una ronda que
+ *    paga más de lo que recauda.
+ *  - Lo que haces en el demo (distribuir, anular, editar) se guarda en localStorage y sobrevive a recargar.
+ *    `window.__diorMock.reset()` lo borra y vuelve a los datos de ejemplo.
+ *  - Las rondas se guardan como las devuelve el backend (`winnerColor`, `entries[]`…), más el campo interno
+ *    `queuedAt` de cada jugada (cuándo se encoló su WhatsApp) para simular que los pendientes pasan a enviados.
  */
 
 export const MOCK_CREDENTIALS = CREDENTIALS ?? { username: 'operador', password: 'dior2026' };
@@ -22,50 +22,170 @@ export const MOCK_OPERATOR = { name: 'Carlos', username: 'carlos_habana99' };
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
+const PENDING_MS = 15_000; // lo que tarda el demo en pasar un WhatsApp de "Pendiente" a "Enviado"
 const bootTime = Date.now();
+const iso = (ms) => new Date(ms).toISOString();
 
-// [id, región, hace cuánto, ganador, total apostado, apostadores, estado]
-const SEEDS = [
-  ['R-1059', 'RD', 3 * HOUR, 'BLANCO', 3545.14, 7, 'COMPLETED'],
-  ['R-1058', 'CUBA', 1.5 * HOUR, 'AZUL', 4200, 8, 'COMPLETED'],
-  ['R-1057', 'RD', 30 * HOUR, 'AZUL', 8002.62, 12, 'COMPLETED'],
-  ['R-1056', 'CUBA', 26 * HOUR, 'BLANCO', 2750.5, 6, 'COMPLETED'],
-  ['R-1054', 'RD', 2 * DAY + 4 * HOUR, 'BLANCO', 176.99, 2, 'CANCELLED'],
-  ['R-1053', 'CUBA', 2 * DAY + HOUR, 'AZUL', 1800, 4, 'COMPLETED'],
-  ['R-1050', 'RD', 4 * DAY, 'AZUL', 1250, 5, 'COMPLETED'],
-  ['R-1049', 'CUBA', 3 * DAY + 6 * HOUR, 'BLANCO', 600, 2, 'CANCELLED'],
-  ['R-1047', 'RD', 6 * DAY, 'BLANCO', 640, 3, 'COMPLETED'],
-  ['R-1046', 'CUBA', 5 * DAY + 2 * HOUR, 'AZUL', 5300, 10, 'COMPLETED'],
-  ['R-1042', 'RD', 10 * DAY, 'AZUL', 2200, 6, 'COMPLETED'],
-  ['R-1041', 'CUBA', 9 * DAY + 5 * HOUR, 'BLANCO', 950, 4, 'COMPLETED'],
-  ['R-1037', 'CUBA', 14 * DAY, 'AZUL', 2100, 6, 'COMPLETED'],
-  ['R-1036', 'RD', 17 * DAY, 'BLANCO', 980, 4, 'COMPLETED'],
-  ['R-1030', 'CUBA', 21 * DAY, 'BLANCO', 3400, 8, 'COMPLETED'],
-  ['R-1031', 'RD', 25 * DAY, 'AZUL', 4100, 9, 'COMPLETED'],
+/* ───────────────────────── Datos de ejemplo ───────────────────────── */
+
+// [id, región, hace cuánto, moneda, cambio, ganador, apostadores, ...opciones]
+//   voided[:motivo] · edited · switch (un teléfono apuesta a los dos colores) · badphone (sin WhatsApp)
+//   lopsided (paga más de lo que recauda) · big (la ronda más grande en CUP) · pending (WhatsApp aún en cola)
+const SEED_TABLE = [
+  ['R-1059', 'RD', 3 * HOUR, 'USD', null, 'BLANCO', 7, 'pending'],
+  ['R-1058', 'CUBA', 1.5 * HOUR, 'CUP', 1000, 'AZUL', 8, 'pending', 'switch'],
+  ['R-1057', 'RD', 30 * HOUR, 'USD', null, 'AZUL', 6, 'switch'],
+  ['R-1056', 'CUBA', 26 * HOUR, 'CUP', 1250.5, 'BLANCO', 6, 'badphone'],
+  ['R-1055', 'CUBA', 2 * DAY, 'USD', null, 'AZUL', 5, 'edited'],
+  ['R-1054', 'RD', 2 * DAY + 4 * HOUR, 'USD', null, 'BLANCO', 3, 'voided:Apuesta cargada dos veces'],
+  ['R-1053', 'CUBA', 2 * DAY + 8 * HOUR, 'CUP', 1000, 'AZUL', 4, 'lopsided'],
+  ['R-1052', 'RD', 3 * DAY, 'CUP', 1100, 'BLANCO', 5],
+  ['R-1051', 'CUBA', 3 * DAY + 6 * HOUR, 'CUP', 1250.5, 'BLANCO', 9, 'big'],
+  ['R-1050', 'RD', 4 * DAY, 'USD', null, 'AZUL', 5],
+  ['R-1049', 'CUBA', 4 * DAY + 3 * HOUR, 'USD', null, 'BLANCO', 2, 'voided'],
+  ['R-1048', 'CUBA', 5 * DAY, 'CUP', 980.25, 'AZUL', 6, 'edited'],
+  ['R-1047', 'RD', 6 * DAY, 'USD', null, 'BLANCO', 3],
+  ['R-1046', 'CUBA', 6 * DAY + 2 * HOUR, 'USD', null, 'AZUL', 10],
+  ['R-1045', 'RD', 7 * DAY, 'USD', null, 'AZUL', 4, 'switch'],
+  ['R-1044', 'CUBA', 8 * DAY, 'CUP', 1000, 'BLANCO', 5],
+  ['R-1043', 'CUBA', 9 * DAY, 'USD', null, 'AZUL', 4],
+  ['R-1042', 'RD', 10 * DAY, 'USD', null, 'AZUL', 6],
+  ['R-1041', 'CUBA', 11 * DAY, 'CUP', 1000, 'BLANCO', 4, 'voided:Foto equivocada'],
+  ['R-1040', 'RD', 12 * DAY, 'USD', null, 'BLANCO', 5, 'edited'],
+  ['R-1039', 'CUBA', 13 * DAY, 'USD', null, 'AZUL', 3],
+  ['R-1038', 'CUBA', 14 * DAY, 'CUP', 1250.5, 'AZUL', 7],
+  ['R-1037', 'RD', 15 * DAY, 'USD', null, 'AZUL', 6],
+  ['R-1036', 'RD', 17 * DAY, 'USD', null, 'BLANCO', 4],
+  ['R-1035', 'CUBA', 18 * DAY, 'USD', null, 'BLANCO', 5],
+  ['R-1034', 'CUBA', 19 * DAY, 'CUP', 1000, 'AZUL', 6],
+  ['R-1033', 'RD', 21 * DAY, 'USD', null, 'BLANCO', 3],
+  ['R-1032', 'CUBA', 23 * DAY, 'USD', null, 'AZUL', 8],
+  ['R-1031', 'RD', 25 * DAY, 'USD', null, 'AZUL', 9],
+  ['R-1030', 'CUBA', 27 * DAY, 'CUP', 1100, 'BLANCO', 4],
 ];
 
-// En las rondas de ejemplo se asume apuesta pareja: el banco retiene el 5 % de la mitad ganadora
-const seedRounds = SEEDS.map(([id, region, ago, winner, totalBet, bettorsCount, status]) => ({
-  id,
-  region,
-  date: new Date(bootTime - ago).toISOString(),
-  currency: DEFAULT_CURRENCY,
-  winner,
-  totalBet,
-  bettorsCount,
-  status,
-  bankProfit: status === 'COMPLETED' ? round2((totalBet / 2) * BANK_RATE) : 0,
-}));
+const NAMES = [
+  'Ana', 'Beto', 'Carla', 'Diego', 'Elena', 'Fidel', 'Gisela', 'Héctor', 'Iris', 'Jorge', 'Karina', 'Leo', 'Marta', 'Néstor',
+  'Olga', 'Pablo', 'Quique', 'Rosa', 'Sergio', 'Teresa', 'Ulises', 'Vilma', 'Yoel', 'Zaida', 'Ariel', 'Bárbara', 'César', 'Dayana',
+];
+const USD_AMOUNTS = [20, 25, 40, 50, 60, 75, 100, 150, 200];
+const CUP_AMOUNTS = [5, 10, 15, 20, 25, 30, 40, 50]; // en dólares: el cambio los convierte a CUP
 
-/* ───────────── Persistencia de las rondas creadas ───────────── */
+/** Generador pseudoaleatorio con semilla (mulberry32): los datos de ejemplo son siempre los mismos. */
+function mulberry32(seed) {
+  let a = seed;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
 
-const EMPTY = { seq: 1060, created: [] };
+function makePhone(rand, region) {
+  const digits = (n) => Array.from({ length: n }, () => Math.floor(rand() * 10)).join('');
+  if (region === 'CUBA') {
+    const number = `5${digits(7)}`;
+    return [`+53 ${number.slice(0, 4)} ${number.slice(4)}`, `53${number}`, number][Math.floor(rand() * 3)];
+  }
+  const area = ['809', '829', '849'][Math.floor(rand() * 3)];
+  const rest = digits(7);
+  return [`+1 ${area} ${rest.slice(0, 3)} ${rest.slice(3)}`, `${area}-${rest.slice(0, 3)}-${rest.slice(3)}`, `${area}${rest}`][Math.floor(rand() * 3)];
+}
+
+function buildSeed([id, region, ago, currency, rate, winner, count, ...flags], index) {
+  const rand = mulberry32(7000 + index * 131);
+  const pick = (list) => list[Math.floor(rand() * list.length)];
+  const has = (flag) => flags.some((item) => item === flag || item.startsWith(`${flag}:`));
+  const amounts = currency === 'CUP' ? CUP_AMOUNTS : USD_AMOUNTS;
+  const loser = winner === 'AZUL' ? 'BLANCO' : 'AZUL';
+
+  const names = [...NAMES].sort(() => rand() - 0.5);
+  const person = () => ({ name: names.pop(), phone: makePhone(rand, region) });
+  const winnersCount = has('lopsided') ? Math.max(3, count - 1) : Math.max(1, Math.ceil(count / 2));
+  const losersCount = has('lopsided') ? 1 : Math.max(1, count - winnersCount);
+  const bets = [];
+  for (let i = 0; i < winnersCount; i += 1) bets.push({ ...person(), side: winner, amount: has('big') ? amounts[amounts.length - 1 - (i % 2)] : pick(amounts) });
+  for (let i = 0; i < losersCount; i += 1) bets.push({ ...person(), side: loser, amount: has('lopsided') ? amounts[0] : pick(amounts) });
+
+  // "Se viró": un perdedor apuesta además al color ganador con el mismo teléfono
+  if (has('switch')) {
+    const first = bets.find((bet) => bet.side === loser);
+    bets.push({ name: first.name, phone: first.phone, side: winner, amount: pick(amounts) });
+  }
+  if (has('badphone')) bets[1].phone = '1234567'; // 7 dígitos: pasa la validación pero no resuelve a la región
+
+  // Rondas equilibradas: lo que ponen los perdedores cubre lo que cobran los ganadores (salvo "lopsided")
+  if (!has('lopsided')) {
+    const total = (side) => bets.filter((bet) => bet.side === side).reduce((sum, bet) => sum + bet.amount, 0);
+    const lead = bets.find((bet) => bet.side === loser && bet.phone !== '1234567');
+    while (total(loser) < total(winner) * 1.02) lead.amount += amounts[0];
+  }
+
+  const settlement = settle({
+    region,
+    currency,
+    exchangeRate: rate,
+    winnerColor: winner,
+    entries: bets.map((bet) => ({ bettorName: bet.name, phone: bet.phone, selectedColor: bet.side, amountBet: bet.amount })),
+  });
+
+  const createdAt = bootTime - ago;
+  const queuedAt = has('pending') ? bootTime : createdAt + 30_000;
+  const entries = settlement.entries.map((entry, i) => {
+    let whatsappStatus = 'SENT';
+    let whatsappError = null;
+    if (!entry.sendable) {
+      whatsappStatus = 'FAILED';
+      whatsappError = 'invalid_phone';
+    } else if (has('pending')) {
+      whatsappStatus = 'PENDING';
+    } else if ((index + i) % 13 === 6) {
+      whatsappStatus = 'FAILED';
+      whatsappError = 'delivery_failed';
+    }
+    return { id: `${id}-${i + 1}`, ...entry, whatsappStatus, whatsappError, queuedAt: iso(queuedAt) };
+  });
+
+  const voidFlag = flags.find((item) => item === 'voided' || item.startsWith('voided:'));
+  return {
+    id,
+    ...settlement,
+    entries,
+    revision: has('edited') ? 2 : 1,
+    createdAt: iso(createdAt),
+    editedAt: has('edited') ? iso(createdAt + 45 * MIN) : null,
+    voidedAt: voidFlag ? iso(createdAt + 20 * MIN) : null,
+    voidedReason: voidFlag?.includes(':') ? voidFlag.slice(voidFlag.indexOf(':') + 1) : null,
+    photoUrl: null, // se completa al servirla (la URL de la foto de ejemplo depende de dónde corre la app)
+  };
+}
+
+let seedCache = null;
+function seeds() {
+  if (!seedCache) {
+    const rounds = SEED_TABLE.map(buildSeed);
+    // Retiro simulado del banco en CUP: deja el saldo en el 60 % de la ronda más grande, así anular R-1051 da
+    // el error 409 BANK_REVERSAL_NEGATIVE (revertir más de lo que hay en el banco), y las demás se anulan bien.
+    const active = rounds.filter((round) => round.currency === 'CUP' && !round.voidedAt);
+    const accumulated = round2(active.reduce((sum, round) => sum + round.bankProfit, 0));
+    const biggest = Math.max(...active.map((round) => round.bankProfit));
+    seedCache = { rounds, adjustments: { USD: 0, CUP: -round2(accumulated - biggest * 0.6) } };
+  }
+  return seedCache;
+}
+const SEED_IDS = new Set(SEED_TABLE.map((row) => row[0]));
+
+/* ───────────────────────── Persistencia ───────────────────────── */
+
+const emptyDb = () => ({ seq: 1060, created: [], overrides: {}, idem: {} });
 
 const readDb = () => {
   try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEYS.mockDb)) ?? { ...EMPTY };
+    const db = JSON.parse(localStorage.getItem(STORAGE_KEYS.mockDb));
+    return db && typeof db === 'object' ? { ...emptyDb(), ...db } : emptyDb();
   } catch {
-    return { ...EMPTY };
+    return emptyDb();
   }
 };
 
@@ -73,49 +193,47 @@ const writeDb = (db) => {
   try {
     localStorage.setItem(STORAGE_KEYS.mockDb, JSON.stringify(db));
   } catch {
-    /* sin almacenamiento: las rondas nuevas no sobreviven a recargar */
+    /* sin almacenamiento: lo que hagas no sobrevive a recargar */
   }
 };
 
-export const listRounds = (region) =>
-  [...readDb().created, ...seedRounds]
-    .filter((r) => !region || r.region === region)
-    .sort((a, b) => new Date(b.date) - new Date(a.date));
-
-/** Moneda de una ronda del demo (las guardadas antes de existir la moneda eran USD). */
-export const currencyOf = (round) => (round?.currency === 'CUP' ? 'CUP' : DEFAULT_CURRENCY);
-
-/** Banco acumulado (5 %) de una moneda: suma lo retenido en las rondas distribuidas en esa moneda. */
-export const getBankTotal = (currency = DEFAULT_CURRENCY) =>
-  round2(
-    [...readDb().created, ...seedRounds]
-      .filter((r) => r.status === 'COMPLETED' && currencyOf(r) === currency)
-      .reduce((sum, r) => sum + r.bankProfit, 0),
-  );
-
-/** { CUP, USD }: los dos contadores de la barra superior. */
-export const getBankBalances = () => Object.fromEntries(CURRENCIES.map((code) => [code, getBankTotal(code)]));
-
-export function addRound({ region, winner, totalBet, bankProfit, bettorsCount, currency = DEFAULT_CURRENCY }) {
+/** Todas las rondas (ejemplo + creadas), la más reciente primero. Se devuelven tal cual se guardan. */
+export function getRounds() {
   const db = readDb();
-  const round = {
-    id: `R-${db.seq}`,
-    region,
-    date: new Date().toISOString(),
-    currency,
-    winner,
-    totalBet,
-    bettorsCount,
-    status: 'COMPLETED',
-    bankProfit,
-  };
+  const base = seeds().rounds.map((round) => db.overrides[round.id] ?? round);
+  return [...db.created, ...base].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+}
+
+export const getRound = (id) => getRounds().find((round) => round.id === String(id)) ?? null;
+
+/** Guarda los cambios de una ronda existente (de ejemplo o creada). */
+export function saveRound(round) {
+  const db = readDb();
+  if (SEED_IDS.has(round.id)) db.overrides[round.id] = round;
+  else db.created = db.created.map((item) => (item.id === round.id ? round : item));
+  writeDb(db);
+  return round;
+}
+
+/** Crea una ronda nueva (distribuir): le asigna el siguiente id y la guarda. */
+export function createRound(build) {
+  const db = readDb();
+  const round = build(`R-${db.seq}`);
   db.seq += 1;
   db.created.unshift(round);
   writeDb(db);
   return round;
 }
 
-/** Útil desde la consola del navegador: borra las rondas que creaste en modo demo. */
+/* Idempotency-Key: la misma clave devuelve la ronda ya creada en vez de crear otra */
+export const recallIdempotency = (key) => readDb().idem[key] ?? null;
+export function rememberIdempotency(key, roundId) {
+  const db = readDb();
+  db.idem[key] = roundId;
+  writeDb(db);
+}
+
+/** Útil desde la consola del navegador: borra lo que hiciste en modo demo y vuelve a los datos de ejemplo. */
 export const resetMockDb = () => {
   try {
     localStorage.removeItem(STORAGE_KEYS.mockDb);
@@ -124,31 +242,70 @@ export const resetMockDb = () => {
   }
 };
 
-/* ───────────── Regla de negocio (misma que aplicará el backend) ─────────────
- *  Ganador:  ganancia neta = monto − 5 %   ·   el 5 % va al banco
- *  Perdedor: pierde el monto apostado
- * Se calcula en centavos para evitar errores de coma flotante.
+/* ───────────────────────── Banco ───────────────────────── */
+
+/**
+ * Resumen del banco en la forma de GET /api/bank/summary. Solo cuentan las rondas activas (no las anuladas)
+ * y cada moneda va aparte: el banco es lo que retiene el 5 % de los ganadores de esa moneda (más el ajuste del demo).
  */
-export function calculate({ winner, bettors }) {
-  const operations = bettors.map((b, i) => {
-    const cents = Math.round(Number(b.amount) * 100);
-    const won = b.side === winner;
-    const bankCents = won ? Math.round(cents * BANK_RATE) : 0;
-    return {
-      id: i + 1,
-      name: b.name,
-      phone: b.phone,
-      side: b.side,
-      amount: cents / 100,
-      won,
-      net: won ? (cents - bankCents) / 100 : 0,
-      lost: won ? 0 : cents / 100,
-      bankCut: bankCents / 100,
-    };
-  });
-  const bankProfit = round2(operations.reduce((sum, o) => sum + o.bankCut, 0));
-  const totalBet = round2(operations.reduce((sum, o) => sum + o.amount, 0));
-  return { operations, bankProfit, totalBet };
+export function summarizeBank(rounds = getRounds()) {
+  const active = rounds.filter((round) => !round.voidedAt);
+  const { adjustments } = seeds();
+  const figure = (code, key) => round2(active.filter((round) => round.currency === code).reduce((sum, round) => sum + round[key], 0));
+
+  const balanceUSD = round2(figure('USD', 'bankProfit') + adjustments.USD);
+  const balanceCUP = round2(figure('CUP', 'bankProfit') + adjustments.CUP);
+  const movedUSD = figure('USD', 'totalMoved');
+  const movedCUP = figure('CUP', 'totalMoved');
+
+  return {
+    totalBalanceCUP: balanceCUP,
+    totalBalanceUSD: balanceUSD,
+    totalMovedCUP: movedCUP,
+    totalMovedUSD: movedUSD,
+    totalBalance: balanceUSD, // = USD (se mantiene por compatibilidad; el frontend lo ignora)
+    totalMoved: movedUSD,
+    roundsCount: active.length,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+/** `bank.delta` de una edición: después − antes, campo a campo. */
+export function bankDelta(before, after) {
+  return {
+    totalBalanceCUP: round2(after.totalBalanceCUP - before.totalBalanceCUP),
+    totalBalanceUSD: round2(after.totalBalanceUSD - before.totalBalanceUSD),
+    totalMovedCUP: round2(after.totalMovedCUP - before.totalMovedCUP),
+    totalMovedUSD: round2(after.totalMovedUSD - before.totalMovedUSD),
+    roundsCount: after.roundsCount - before.roundsCount,
+  };
+}
+
+/* ───────────────────────── Presentación ───────────────────────── */
+
+/** Los WhatsApp pendientes pasan solos a "enviados" pasados unos segundos (simula la cola de envío). */
+export function settlePending(round, now = Date.now()) {
+  return {
+    ...round,
+    entries: round.entries.map((entry) =>
+      entry.whatsappStatus === 'PENDING' && now - Date.parse(entry.queuedAt) > PENDING_MS ? { ...entry, whatsappStatus: 'SENT' } : entry,
+    ),
+  };
+}
+
+const omit = (object, key) => {
+  const { [key]: _omitted, ...rest } = object;
+  return rest;
+};
+
+/** La ronda tal como la responde la API: sin campos internos y con la URL de la foto de ejemplo. */
+export function presentRound(round) {
+  const settled = omit(settlePending(round), 'lastEditReason');
+  return {
+    ...settled,
+    photoUrl: round.photoUrl ?? new URL(heroUrl, window.location.href).href,
+    entries: settled.entries.map((entry) => omit(entry, 'queuedAt')),
+  };
 }
 
 if (typeof window !== 'undefined') {

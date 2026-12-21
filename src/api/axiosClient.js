@@ -62,4 +62,13 @@ export function getErrorMessage(error, fallback = 'Ocurrió un error inesperado.
   return error?.message || fallback;
 }
 
+/** Código de error del backend (`{ error: { code, message } }`): VALIDATION_ERROR, REVISION_MISMATCH… */
+export const getErrorCode = (error) => error?.response?.data?.error?.code ?? error?.response?.data?.code ?? null;
+
+/** Estado HTTP de un error de axios (undefined si no hubo respuesta: red caída, tiempo agotado). */
+export const getErrorStatus = (error) => error?.response?.status;
+
+/** true si la petición salió pero NO llegó respuesta (red caída, conexión cortada, tiempo agotado): el resultado es incierto. */
+export const hasNoResponse = (error) => Boolean(error?.isAxiosError && !error.response);
+
 export default axiosClient;

@@ -8,16 +8,18 @@ const BankContext = createContext(null);
 /**
  * Contador en vivo "BANCO ACUMULADO (5%)" en CUP y USD (Readme §3.2 y v3 §4).
  * Se sincroniza con GET /api/bank/summary: al montar, cada 30 s y al volver a la pestaña.
- * `refresh()` se llama también tras "Distribuir" para actualizarlo al instante.
- * `balances` = { CUP, USD }; `total` sigue siendo el de USD.
+ * `refresh()` se llama también tras distribuir, anular o editar una ronda para actualizarlo al instante.
+ *
+ *   balances = { USD, CUP }   saldo acumulado de cada moneda (nunca se suman entre sí)
+ *   moved    = { USD, CUP }   monto total movido en cada moneda
  */
 export function BankProvider({ children }) {
-  const [state, setState] = useState({ total: null, balances: null, loading: true, error: null });
+  const [state, setState] = useState({ balances: null, moved: null, roundsCount: 0, updatedAt: null, loading: true, error: null });
 
   const refresh = useCallback(async () => {
     try {
-      const { total, balances } = await getBankSummary();
-      setState({ total, balances, loading: false, error: null });
+      const { balances, moved, roundsCount, updatedAt } = await getBankSummary();
+      setState({ balances, moved, roundsCount, updatedAt, loading: false, error: null });
     } catch (error) {
       setState((prev) => ({ ...prev, loading: false, error: getErrorMessage(error) }));
     }

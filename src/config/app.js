@@ -20,24 +20,34 @@ export const BANK_RATE = 0.05; // 5 % que retiene el banco
 export const BANK_LABEL = 'BANCO ACUMULADO (5%)';
 export const BANK_POLL_MS = 30_000; // refresco automático del contador en vivo
 
-// Monedas de una ronda (Readme v3 §3.1): el CUP se escribe en miles (20 = 20,000 CUP) y el USD tal cual.
-export const CURRENCIES = ['CUP', 'USD'];
+/**
+ * Monedas de una ronda. El operador SIEMPRE escribe los montos en dólares (USD): con CUP también
+ * escribe el tipo de cambio y es el backend quien convierte (monto real = monto × cambio, al centavo).
+ * El frontend no multiplica nada: solo muestra la conversión como ayuda visual.
+ */
+export const CURRENCIES = ['USD', 'CUP'];
 export const DEFAULT_CURRENCY = 'USD';
-export const CUP_MULTIPLIER = 1000;
 
-// ¿Cómo viaja un monto en CUP al backend (POST /api/rounds/calculate y /distribute)?
-//   true  → tal como se escribe (en miles) junto con `currency: 'CUP'`; el backend lo convierte
-//           (Readme v3 §4: "Convierte CUP (miles) / USD"). Es lo que asumen el panel y el modo demo.
-//   false → el panel lo multiplica por 1000 y envía el monto real (20 → 20000).
-// Si tu backend trabaja al revés, es el único valor que hay que cambiar.
-export const CUP_SENT_IN_THOUSANDS = true;
+// Tipo de cambio (CUP por 1 USD): mayor que 0, hasta 4 decimales y como máximo 1,000,000.
+export const EXCHANGE_RATE = { max: 1_000_000, decimals: 4 };
+export const AMOUNT_DECIMALS = 2; // los montos tienen centavos, no más
 
-// "Distribuir" exige la foto de la apuesta (Readme §3.5). Ponlo en false si el backend la trata como opcional.
+export const REASON_MAX = 200; // longitud máxima del motivo al anular o editar una ronda
+export const MAX_ENTRIES = 1000; // jugadas por ronda que acepta el backend
+
+// "Distribuir" exige la foto de la apuesta (JPG, PNG o WEBP, máximo 10 MB).
 export const PHOTO_REQUIRED = true;
-export const MAX_PHOTO_MB = 8;
+export const MAX_PHOTO_MB = 10;
+export const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+
+// Historial: tamaños de página (el backend acepta de 1 a 100 por petición).
+export const HISTORY_PAGE_SIZES = [5, 10, 25, 50, 100];
+export const DEFAULT_PAGE_SIZE = 5;
 
 export const STORAGE_KEYS = {
   session: 'dior.session',
   region: 'dior.region',
-  mockDb: 'dior.mock.db.v1',
+  lastRate: 'dior.lastExchangeRate', // último tipo de cambio usado (solo para precargar el campo)
+  editRound: 'dior.editRound', // ronda que se está editando (sessionStorage; no hay GET /api/rounds/:id)
+  mockDb: 'dior.mock.db.v2',
 };

@@ -128,7 +128,8 @@ export default function AssetDonut({ segments, centerTop, centerBottom, emptyLab
         >
           {total > 0 ? (
             <>
-              <Typography sx={{ fontSize: 20, fontWeight: 800, lineHeight: 1.1 }}>{centerTop}</Typography>
+              {/* los importes en CUP son largos ("1,250,000.00 CUP"): se reduce la letra para que quepan */}
+              <Typography sx={{ fontSize: String(centerTop).length > 13 ? 15 : 20, fontWeight: 800, lineHeight: 1.1 }}>{centerTop}</Typography>
               <Typography variant="caption" sx={{ color: 'text.secondary' }}>
                 {centerBottom}
               </Typography>

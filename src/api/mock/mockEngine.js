@@ -1,0 +1,260 @@
+import { BANK_RATE, CURRENCIES, DEFAULT_CURRENCY, EXCHANGE_RATE, MAX_ENTRIES } from '@/config/app';
+import { normalizeSettlement } from '@/api/normalizers';
+import { buildMessages, phoneKey } from '@/utils/whatsappMessages';
+
+/**
+ * Lógica de negocio del backend simulado (modo demo), sin tocar el almacenamiento ni axios:
+ * validación del cuerpo de una ronda, conversión USD → CUP con el tipo de cambio, liquidación al centavo,
+ * teléfonos sin WhatsApp y la comparación de mensajes que hace la vista previa de una edición.
+ * Implementa las mismas reglas que el contrato del backend real; si algo no coincide, manda el backend.
+ */
+
+const SIDES = ['AZUL', 'BLANCO'];
+const REGION_CODES = ['RD', 'CUBA'];
+const MIN_PHONE_DIGITS = 7;
+const CONTROL_CHARS = /[\u0000-\u001F\u007F]/;
+const BANK_PERCENT = Math.round(BANK_RATE * 100);
+
+/** Error HTTP del backend simulado: el adaptador lo convierte en la respuesta `{ error: { code, message } }`. */
+export class ApiError extends Error {
+  constructor(status, code, message) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export const validationError = (message) => new ApiError(400, 'VALIDATION_ERROR', message);
+
+const upper = (value) => String(value ?? '').trim().toUpperCase();
+const digitsOf = (value) => String(value ?? '').replace(/\D/g, '');
+const decimalsOk = (value, decimals) => Math.abs(value * 10 ** decimals - Math.round(value * 10 ** decimals)) < 1e-6;
+
+/* ───────────────────────── Validación ───────────────────────── */
+
+/**
+ * Valida el cuerpo de calculate / edit-preview / PUT / distribute y lo devuelve normalizado.
+ * Mensajes de error en español, como los del backend (VALIDATION_ERROR).
+ */
+export function validateRoundBody(body) {
+  const region = upper(body?.region);
+  if (!REGION_CODES.includes(region)) throw validationError('region inválida (esperado RD o CUBA).');
+
+  const currency = body?.currency == null || body.currency === '' ? DEFAULT_CURRENCY : upper(body.currency);
+  if (!CURRENCIES.includes(currency)) throw validationError('currency inválida (esperado USD o CUP).');
+
+  const hasRate = body?.exchangeRate !== undefined && body.exchangeRate !== null && body.exchangeRate !== '';
+  let exchangeRate = null;
+  if (currency === 'CUP') {
+    if (!hasRate) throw validationError('exchangeRate es obligatorio para currency CUP');
+    exchangeRate = Number(body.exchangeRate);
+    if (!Number.isFinite(exchangeRate)) throw validationError('exchangeRate debe ser un número.');
+    if (!(exchangeRate > 0)) throw validationError('exchangeRate debe ser mayor que 0.');
+    if (exchangeRate > EXCHANGE_RATE.max) throw validationError(`exchangeRate no puede superar ${EXCHANGE_RATE.max.toLocaleString('en-US')}.`);
+    if (!decimalsOk(exchangeRate, EXCHANGE_RATE.decimals)) throw validationError(`exchangeRate admite como máximo ${EXCHANGE_RATE.decimals} decimales.`);
+  } else if (hasRate) {
+    throw validationError('exchangeRate solo se permite con currency CUP.');
+  }
+
+  const winnerColor = upper(body?.winnerColor);
+  if (!SIDES.includes(winnerColor)) throw validationError('winnerColor inválido (esperado AZUL o BLANCO).');
+
+  const entries = body?.entries;
+  if (!Array.isArray(entries) || entries.length < 1 || entries.length > MAX_ENTRIES) {
+    throw validationError(`entries debe tener entre 1 y ${MAX_ENTRIES} jugadas.`);
+  }
+  entries.forEach((entry, index) => {
+    const at = `entries[${index}]`;
+    if (!String(entry?.bettorName ?? '').trim()) throw validationError(`${at}.bettorName es obligatorio.`);
+    const phone = String(entry?.phone ?? '').trim();
+    if (CONTROL_CHARS.test(phone) || digitsOf(phone).length < MIN_PHONE_DIGITS) {
+      throw validationError(`${at}.phone debe tener al menos ${MIN_PHONE_DIGITS} dígitos.`);
+    }
+    if (!SIDES.includes(upper(entry?.selectedColor))) throw validationError(`${at}.selectedColor inválido (esperado AZUL o BLANCO).`);
+    const amount = Number(entry?.amountBet);
+    if (!Number.isFinite(amount) || !(amount > 0) || !decimalsOk(amount, 2)) {
+      throw validationError(`${at}.amountBet debe ser un número mayor que 0 con hasta 2 decimales.`);
+    }
+  });
+
+  return {
+    region,
+    currency,
+    exchangeRate,
+    winnerColor,
+    entries: entries.map((entry) => ({
+      bettorName: String(entry.bettorName).trim(),
+      phone: String(entry.phone).trim(),
+      selectedColor: upper(entry.selectedColor),
+      amountBet: Number(entry.amountBet),
+    })),
+  };
+}
+
+/* ───────────────────────── Teléfonos ───────────────────────── */
+
+/**
+ * Resuelve el teléfono a la región (E.164) o lo marca como no enviable. El demo acepta:
+ *   Cuba → 8 dígitos (con o sin el 53)        · República Dominicana → 809 / 829 / 849 + 7 dígitos (con o sin el 1)
+ *   un número internacional con "+" (10 a 15 dígitos)
+ * Cualquier otra cosa se guarda igual, pero sin WhatsApp (`invalid_phone`).
+ */
+export function resolvePhone(region, phone) {
+  const raw = String(phone ?? '').trim();
+  const digits = digitsOf(raw);
+  let e164 = null;
+
+  if (raw.startsWith('+') && digits.length >= 10 && digits.length <= 15) e164 = `+${digits}`;
+  else if (region === 'CUBA' && /^(53)?\d{8}$/.test(digits)) e164 = `+53${digits.slice(-8)}`;
+  else if (region === 'RD' && /^1?(809|829|849)\d{7}$/.test(digits)) e164 = `+1${digits.slice(-10)}`;
+
+  return { phoneE164: e164, sendable: e164 != null };
+}
+
+/* ───────────────────────── Liquidación ───────────────────────── */
+
+/** typed (centavos de USD) × cambio (CUP por USD, hasta 4 decimales) → centavos de CUP, redondeo "half up". */
+function convertCents(typedCents, rate) {
+  const scaled = BigInt(Math.round(rate * 10 ** EXCHANGE_RATE.decimals));
+  const unit = BigInt(10 ** EXCHANGE_RATE.decimals);
+  return Number((BigInt(typedCents) * scaled * 2n + unit) / (unit * 2n));
+}
+
+/**
+ * Liquida una ronda (cuerpo ya validado) con la regla del banco:
+ *   monto real = lo escrito (USD) · con CUP, round(escrito × cambio) al centavo
+ *   ganador:  ganancia neta = monto real − 5 %   ·   el 5 % va al banco   ·   cobra monto real + ganancia neta
+ *   perdedor: pierde el monto real
+ *   solvencyWarning = la ronda paga más de lo que recauda
+ * Todo en centavos enteros. Devuelve la forma del backend (lo que responde `calculate`).
+ */
+export function settle({ region, currency, exchangeRate, winnerColor, entries }) {
+  const resolved = entries.map((entry) => ({ entry, ...resolvePhone(region, entry.phone) }));
+
+  // Quién apostó a los dos colores ("se vira"): por teléfono resuelto o, si no resuelve, por sus dígitos
+  const identityOf = ({ entry, phoneE164 }) => digitsOf(phoneE164) || digitsOf(entry.phone);
+  const sidesByPhone = new Map();
+  resolved.forEach((item) => {
+    const key = identityOf(item);
+    sidesByPhone.set(key, new Set([...(sidesByPhone.get(key) ?? []), item.entry.selectedColor]));
+  });
+
+  let totalMoved = 0;
+  let totalPaid = 0;
+  let bankProfit = 0;
+
+  const rows = resolved.map((item) => {
+    const { entry } = item;
+    const typedCents = Math.round(entry.amountBet * 100);
+    const cents = currency === 'CUP' ? convertCents(typedCents, exchangeRate) : typedCents;
+    const won = entry.selectedColor === winnerColor;
+    const bankCut = won ? Math.floor((cents * BANK_PERCENT + 50) / 100) : 0; // 5 % redondeado al centavo (half up)
+    const net = won ? cents - bankCut : 0;
+    const payout = won ? cents + net : 0;
+    totalMoved += cents;
+    totalPaid += payout;
+    bankProfit += bankCut;
+
+    const switched = sidesByPhone.get(identityOf(item)).size > 1;
+    return {
+      bettorName: entry.bettorName,
+      phone: entry.phone,
+      phoneE164: item.phoneE164,
+      sendable: item.sendable,
+      selectedColor: entry.selectedColor,
+      rawAmount: typedCents / 100,
+      amountBet: cents / 100,
+      status: won ? 'WON' : 'LOST',
+      netProfit: net / 100,
+      bankCut: bankCut / 100,
+      payout: payout / 100,
+      loss: won ? 0 : cents / 100,
+      whatsappType: switched ? 'SWITCHED_BOTH' : won ? 'SINGLE_WIN' : 'SINGLE_LOSS',
+    };
+  });
+
+  const settlement = {
+    region,
+    currency,
+    winnerColor,
+    entries: rows,
+    totalMoved: totalMoved / 100,
+    totalPaid: totalPaid / 100,
+    bankProfit: bankProfit / 100,
+    netMargin: (totalMoved - totalPaid) / 100,
+    solvencyWarning: totalPaid > totalMoved,
+  };
+  if (currency === 'CUP') settlement.exchangeRate = exchangeRate;
+  return settlement;
+}
+
+/* ───────────────────────── Mensajes de WhatsApp ───────────────────────── */
+
+/**
+ * Mensajes que se mandarían para una ronda (la misma plantilla que muestra la vista previa), agrupados por
+ * teléfono: Map(teléfono → { phone, names, texts[], combined, ops[] }).
+ */
+export function messagesByPhone(round) {
+  const settlement = normalizeSettlement(round);
+  const map = new Map();
+  buildMessages(settlement).forEach((message) => {
+    const key = phoneKey(message.ops[0]);
+    if (!map.has(key)) {
+      map.set(key, { key, phone: message.phoneE164 ?? message.phone, names: [], texts: [], combined: false, ops: [] });
+    }
+    const group = map.get(key);
+    group.names.push(...message.names);
+    group.texts.push(message.text);
+    group.combined = group.combined || message.type === 'SWITCHED_BOTH';
+    group.ops.push(...message.ops);
+  });
+  map.forEach((group) => {
+    group.names = [...new Set(group.names)];
+    group.texts.sort();
+  });
+  return map;
+}
+
+/** Motivos por los que cambia el mensaje de un teléfono entre la ronda guardada y la editada. */
+function resendReasons(before, after, previous, next) {
+  const reasons = [];
+  if (before.currency !== after.currency) reasons.push('currency_changed');
+  else if (after.currency === 'CUP' && Number(before.exchangeRate) !== Number(after.exchangeRate)) reasons.push('exchange_rate_changed');
+  if (before.winnerColor !== after.winnerColor) reasons.push('winner_color_changed');
+  if (!previous.combined && next.combined) reasons.push('becomes_combined');
+  if (previous.combined && !next.combined) reasons.push('stops_being_combined');
+
+  const colors = (group) => group.ops.map((op) => op.side).sort().join(',');
+  const typed = (group) => group.ops.map((op) => `${op.side}:${op.rawAmount}`).sort().join('|');
+  if (typed(previous) !== typed(next)) reasons.push(colors(previous) === colors(next) ? 'amounts_changed' : 'entries_changed');
+
+  return reasons.length ? reasons : ['text_changed'];
+}
+
+/**
+ * A quién se reenvía WhatsApp si la ronda guardada (`before`) pasa a `after` (ambas en la forma del backend):
+ * { resend: [{ phone, reasons }], unchanged, removed: [{ phone, bettorNames }] }.
+ * Solo se reenvía a los teléfonos cuyo mensaje cambia; quien sale de la ronda no recibe nada.
+ */
+export function diffMessages(before, after) {
+  const previous = messagesByPhone(before);
+  const next = messagesByPhone(after);
+  const resend = [];
+  const removed = [];
+  let unchanged = 0;
+
+  next.forEach((group, key) => {
+    const old = previous.get(key);
+    if (!old) resend.push({ phone: group.phone, reasons: ['new_participant'] });
+    else if (old.texts.join('\n') === group.texts.join('\n')) unchanged += 1;
+    else resend.push({ phone: group.phone, reasons: resendReasons(before, after, old, group) });
+  });
+  previous.forEach((group, key) => {
+    if (!next.has(key)) removed.push({ phone: group.phone, bettorNames: group.names });
+  });
+
+  return { resend, unchanged, removed };
+}
+
+/** Cuántos mensajes de WhatsApp genera una ronda (uno por apuesta; quien se viró recibe uno solo). */
+export const countMessages = (round) => buildMessages(normalizeSettlement(round)).length;

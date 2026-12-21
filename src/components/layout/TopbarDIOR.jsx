@@ -62,8 +62,6 @@ export default function TopbarDIOR({ onMenu, showMenuButton = false, onCreate, s
   const { items, unread, markAllRead } = useNotifications();
   const animatedUSD = useCountUp(balances?.USD);
   const animatedCUP = useCountUp(balances?.CUP);
-  // El CUP se escribe en miles y casi siempre es entero: durante la animación no se muestran decimales
-  const shownCUP = Number.isInteger(balances?.CUP) ? Math.round(animatedCUP) : animatedCUP;
   const waiting = loading && balances == null;
 
   const [bellAnchor, setBellAnchor] = useState(null);
@@ -160,7 +158,7 @@ export default function TopbarDIOR({ onMenu, showMenuButton = false, onCreate, s
               </Typography>
               <Box component="span" aria-hidden sx={{ width: '1px', alignSelf: 'stretch', my: 0.5, backgroundColor: alpha(colors.mint, 0.4) }} />
               <Typography sx={{ fontSize: 17, fontWeight: 800, lineHeight: 1.25, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
-                {waiting ? <Skeleton width={84} sx={{ display: 'inline-block' }} /> : formatMoney(shownCUP, 'CUP')}
+                {waiting ? <Skeleton width={84} sx={{ display: 'inline-block' }} /> : formatMoney(animatedCUP, 'CUP')}
               </Typography>
             </Box>
           </Box>
@@ -256,23 +254,25 @@ export default function TopbarDIOR({ onMenu, showMenuButton = false, onCreate, s
           </MenuItem>
         </Menu>
 
-        {/* Buscador (filtra el historial) */}
-        <InputBase
-          value={search}
-          onChange={(e) => onSearch?.(e.target.value)}
-          placeholder="Buscar en el historial…"
-          slotProps={{ input: { 'aria-label': 'Buscar en el historial' } }}
-          endAdornment={<SearchRounded sx={{ color: 'text.secondary' }} />}
-          sx={{
-            ...glassPill,
-            order: { xs: 99, lg: 0 },
-            flexBasis: { xs: '100%', lg: 'auto' },
-            width: { lg: 250 },
-            pr: 1.75,
-            fontSize: '0.9rem',
-            '&.Mui-focused': { borderColor: alpha(colors.mint, 0.6), boxShadow: `0 0 0 4px ${alpha(colors.mint, 0.12)}` },
-          }}
-        />
+        {/* Buscador: filtra las rondas de la página del historial que se está viendo (solo en el dashboard) */}
+        {onSearch && (
+          <InputBase
+            value={search}
+            onChange={(e) => onSearch?.(e.target.value)}
+            placeholder="Buscar en el historial…"
+            slotProps={{ input: { 'aria-label': 'Buscar en el historial' } }}
+            endAdornment={<SearchRounded sx={{ color: 'text.secondary' }} />}
+            sx={{
+              ...glassPill,
+              order: { xs: 99, lg: 0 },
+              flexBasis: { xs: '100%', lg: 'auto' },
+              width: { lg: 250 },
+              pr: 1.75,
+              fontSize: '0.9rem',
+              '&.Mui-focused': { borderColor: alpha(colors.mint, 0.6), boxShadow: `0 0 0 4px ${alpha(colors.mint, 0.12)}` },
+            }}
+          />
+        )}
       </Toolbar>
     </AppBar>
   );

@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { STORAGE_KEYS } from '@/config/app';
 import { DEFAULT_REGION, REGIONS } from '@/utils/regions';
 
@@ -18,6 +18,8 @@ const readStored = () => {
  */
 export default function useRegion() {
   const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
   const fromUrl = params.get('region')?.toUpperCase();
   const stored = readStored();
 
@@ -33,6 +35,11 @@ export default function useRegion() {
       } catch {
         /* sin almacenamiento */
       }
+      // Desde otra pantalla (p. ej. Editar ronda) elegir una región lleva de vuelta al dashboard
+      if (pathname !== '/') {
+        navigate({ pathname: '/', search: `?region=${next}` });
+        return;
+      }
       setParams(
         (prev) => {
           const p = new URLSearchParams(prev);
@@ -42,7 +49,7 @@ export default function useRegion() {
         { replace: true },
       );
     },
-    [setParams],
+    [setParams, navigate, pathname],
   );
 
   return [code, setRegion];

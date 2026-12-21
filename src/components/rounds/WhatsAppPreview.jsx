@@ -1,54 +1,114 @@
 import { useMemo, useState } from 'react';
+import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
-import MenuItem from '@mui/material/MenuItem';
+import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
-import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
 import DoneAllRounded from '@mui/icons-material/DoneAllRounded';
 import WhatsApp from '@mui/icons-material/WhatsApp';
 import { colors } from '@/theme/palette';
-import { MESSAGE_TYPES, buildMessage, buildRecipients, sampleRecipient } from '@/utils/whatsappMessages';
+import {
+  MESSAGE_TYPES,
+  MESSAGE_TYPE_LABEL,
+  buildMessages,
+  countByType,
+  unsendableOperations,
+} from '@/utils/whatsappMessages';
 
-const TYPE_META = {
-  WON: { label: 'GANÓ', color: colors.green },
-  LOST: { label: 'PERDIÓ', color: colors.red },
-  VIRADO: { label: 'SE VIRA', color: colors.amber },
-};
+const TYPE_COLOR = { SINGLE_WIN: colors.green, SINGLE_LOSS: colors.red, SWITCHED_BOTH: colors.amber };
+const VISIBLE_STEP = 8; // burbujas que se pintan de una vez (una ronda puede tener cientos)
 
-/** Texto de WhatsApp: respeta los saltos de línea y pinta *negrita* como en la app. */
+/** Texto de WhatsApp: respeta los saltos de línea (las plantillas son una línea por fila). */
 function WhatsAppText({ text }) {
   return text.split('\n').map((line, i) => (
     <Box component="span" key={i} sx={{ display: 'block', minHeight: line ? undefined : '0.7em' }}>
-      {line.split(/(\*[^*\n]+\*)/g).map((part, j) =>
-        /^\*[^*\n]+\*$/.test(part) ? <strong key={j}>{part.slice(1, -1)}</strong> : part,
-      )}
+      {line}
     </Box>
   ));
 }
 
 /**
- * Previsualización de los 3 formatos de mensaje de WhatsApp (Readme v3 §1 y §3.3):
- * GANÓ · PERDIÓ · SE VIRA (Ambos bandos). Cada pestaña muestra el mensaje real de un destinatario
- * de esta ronda; si nadie lo recibe, enseña un ejemplo para conocer el formato.
- * Los textos viven en `utils/whatsappMessages.js`.
+ * Un mensaje real de WhatsApp (texto exacto) en su burbuja, con el destinatario debajo.
+ * Se reutiliza en la vista previa de "Crear apuesta" y en la de "Editar ronda".
  */
-export default function WhatsAppPreview({ calculation, region }) {
-  const { winner, currency } = calculation;
-  const recipients = useMemo(() => buildRecipients(calculation), [calculation]);
-  const byType = useMemo(
-    () => Object.fromEntries(MESSAGE_TYPES.map((t) => [t, recipients.filter((r) => r.type === t)])),
-    [recipients],
+export function WhatsAppBubble({ message }) {
+  const recipient = message.names.join(', ');
+  return (
+    <Box>
+      <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+        <Box
+          data-testid="whatsapp-bubble"
+          sx={{
+            maxWidth: { xs: '100%', sm: 420 },
+            px: 1.5,
+            py: 1,
+            borderRadius: '12px 12px 2px 12px',
+            backgroundColor: '#005C4B',
+            color: '#E9EDEF',
+            fontSize: 14,
+            lineHeight: 1.45,
+            overflowWrap: 'anywhere',
+            boxShadow: '0 1px 1px rgba(0,0,0,0.25)',
+          }}
+        >
+          <WhatsAppText text={message.text} />
+          <Stack direction="row" spacing={0.5} sx={{ justifyContent: 'flex-end', alignItems: 'center', mt: 0.5 }}>
+            <Typography component="span" sx={{ fontSize: 11, color: alpha('#E9EDEF', 0.6) }}>
+              ahora
+            </Typography>
+            <DoneAllRounded sx={{ fontSize: 15, color: '#53BDEB' }} />
+          </Stack>
+        </Box>
+      </Box>
+      <Typography variant="caption" sx={{ display: 'block', mt: 0.5, textAlign: 'right', color: 'text.secondary' }}>
+        Para: {message.phone}
+        {recipient ? ` · ${recipient}` : ''} · {message.label}
+      </Typography>
+    </Box>
   );
+}
 
-  const [type, setType] = useState(() => MESSAGE_TYPES.find((t) => byType[t].length > 0) ?? 'WON');
-  const [picked, setPicked] = useState({});
+/** Fondo oscuro tipo chat donde se apilan las burbujas. */
+export function ChatBackdrop({ children, sx }) {
+  return (
+    <Box
+      sx={{
+        p: { xs: 1.5, sm: 2 },
+        borderRadius: '16px',
+        backgroundColor: '#0B141A',
+        backgroundImage: 'radial-gradient(circle at 15% 0%, rgba(255,255,255,0.04) 0, transparent 45%)',
+        ...sx,
+      }}
+    >
+      {children}
+    </Box>
+  );
+}
 
-  const list = byType[type];
-  const recipient = list.find((r) => r.key === picked[type]) ?? list[0] ?? sampleRecipient(type, { winner, currency });
-  const text = buildMessage(recipient, { region, winner, currency });
+/**
+ * Vista previa de los mensajes REALES que enviará el backend: una burbuja por mensaje (agrupados por
+ * teléfono: quien apostó a los dos colores recibe uno solo) y el contador de cuántos se mandarán.
+ * Las plantillas viven en `utils/whatsappMessages.js`; aquí solo se pintan.
+ * Con `correction`, cada mensaje lleva `⚠️ CORRECCIÓN` como primera línea.
+ */
+export default function WhatsAppPreview({ settlement, correction = false }) {
+  const messages = useMemo(() => buildMessages(settlement, { correction }), [settlement, correction]);
+  const counts = useMemo(() => countByType(messages), [messages]);
+  const skipped = useMemo(() => unsendableOperations(settlement), [settlement]);
+
+  const [filter, setFilter] = useState('ALL');
+  const [limit, setLimit] = useState(VISIBLE_STEP);
+
+  const shown = filter === 'ALL' ? messages : messages.filter((message) => message.type === filter);
+  const visible = shown.slice(0, limit);
+
+  const tabs = [
+    { value: 'ALL', label: 'Todos', count: messages.length, color: colors.mint },
+    ...MESSAGE_TYPES.map((type) => ({ value: type, label: MESSAGE_TYPE_LABEL[type], count: counts[type], color: TYPE_COLOR[type] })),
+  ];
 
   return (
     <Box
@@ -64,40 +124,52 @@ export default function WhatsAppPreview({ calculation, region }) {
     >
       <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', mb: 1.5 }}>
         <WhatsApp sx={{ color: 'success.main' }} />
-        <Box>
+        <Box sx={{ minWidth: 0 }}>
           <Typography variant="subtitle1" component="h4" sx={{ fontWeight: 800, lineHeight: 1.2 }}>
             Vista previa de mensajes de WhatsApp
           </Typography>
-          <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-            Así recibirá cada apostador su resultado (3 formatos).
+          <Typography variant="caption" role="status" data-testid="whatsapp-count" sx={{ color: 'text.secondary' }}>
+            {messages.length === 0
+              ? 'No se enviará ningún mensaje.'
+              : `Se enviarán ${messages.length} ${messages.length === 1 ? 'mensaje' : 'mensajes'} · uno por cada apuesta; quien apostó a los dos colores recibe uno solo.`}
           </Typography>
         </Box>
       </Stack>
 
+      {skipped.length > 0 && (
+        <Alert severity="warning" variant="outlined" sx={{ mb: 1.5 }}>
+          <strong>Sin WhatsApp:</strong> {skipped.map((op) => `${op.name} (${op.phone})`).join(', ')}. Ese teléfono no recibirá mensaje (el
+          backend no pudo asociarlo a la región).
+        </Alert>
+      )}
+
       <Tabs
-        value={type}
-        onChange={(_, next) => setType(next)}
+        value={filter}
+        onChange={(_, next) => {
+          setFilter(next);
+          setLimit(VISIBLE_STEP);
+        }}
         variant="fullWidth"
         aria-label="Formato del mensaje"
         sx={{
           minHeight: 40,
-          // minWidth: 0 y sin salto de línea para que "SE VIRA" quepa en una línea con 390 px de pantalla
+          // minWidth: 0 y sin salto de línea para que "Se viró" quepa en una línea con 390 px de pantalla
           '& .MuiTab-root': { minHeight: 40, minWidth: 0, px: 0.5, fontSize: { xs: '0.75rem', sm: '0.8125rem' }, whiteSpace: 'nowrap' },
         }}
       >
-        {MESSAGE_TYPES.map((t) => (
+        {tabs.map((tab) => (
           <Tab
-            key={t}
-            value={t}
+            key={tab.value}
+            value={tab.value}
             disableRipple
             label={
               <Stack direction="row" sx={{ alignItems: 'center', gap: { xs: 0.5, sm: 0.75 } }}>
-                {/* en móvil se omite el punto de color: el número de destinatarios ya lleva el color */}
+                {/* en móvil se omite el punto de color: el número de mensajes ya lleva el color */}
                 <Box
                   component="span"
-                  sx={{ display: { xs: 'none', sm: 'block' }, width: 8, height: 8, borderRadius: '50%', backgroundColor: TYPE_META[t].color }}
+                  sx={{ display: { xs: 'none', sm: 'block' }, width: 8, height: 8, borderRadius: '50%', backgroundColor: tab.color }}
                 />
-                <span>{TYPE_META[t].label}</span>
+                <span>{tab.label}</span>
                 <Box
                   component="span"
                   sx={{
@@ -107,11 +179,11 @@ export default function WhatsAppPreview({ calculation, region }) {
                     fontSize: 11,
                     fontWeight: 800,
                     textAlign: 'center',
-                    color: byType[t].length ? TYPE_META[t].color : 'text.disabled',
-                    backgroundColor: alpha(TYPE_META[t].color, byType[t].length ? 0.16 : 0.06),
+                    color: tab.count ? tab.color : 'text.disabled',
+                    backgroundColor: alpha(tab.color, tab.count ? 0.16 : 0.06),
                   }}
                 >
-                  {byType[t].length}
+                  {tab.count}
                 </Box>
               </Stack>
             }
@@ -119,71 +191,27 @@ export default function WhatsAppPreview({ calculation, region }) {
         ))}
       </Tabs>
 
-      <Box
-        sx={{
-          mt: 2,
-          p: { xs: 1.5, sm: 2 },
-          borderRadius: '16px',
-          backgroundColor: '#0B141A',
-          backgroundImage: 'radial-gradient(circle at 15% 0%, rgba(255,255,255,0.04) 0, transparent 45%)',
-        }}
-      >
-        {list.length > 1 && (
-          <TextField
-            select
-            size="small"
-            label="Destinatario"
-            value={recipient.key}
-            onChange={(e) => setPicked((p) => ({ ...p, [type]: e.target.value }))}
-            sx={{ mb: 1.5, minWidth: 220, maxWidth: '100%' }}
-          >
-            {list.map((r) => (
-              <MenuItem key={r.key} value={r.key}>
-                {r.name}
-              </MenuItem>
+      <ChatBackdrop sx={{ mt: 2 }}>
+        {visible.length === 0 ? (
+          <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+            {messages.length === 0 ? 'Ningún teléfono recibe mensajes en esta ronda.' : 'Nadie recibe este formato en esta ronda.'}
+          </Typography>
+        ) : (
+          <Stack spacing={1.75}>
+            {visible.map((message) => (
+              <WhatsAppBubble key={message.key} message={message} />
             ))}
-          </TextField>
+          </Stack>
         )}
 
-        {recipient.sample && (
-          <Typography variant="caption" sx={{ display: 'block', mb: 1.25, color: 'text.secondary' }}>
-            Nadie recibe este formato en esta ronda. Así se vería:
-          </Typography>
-        )}
-
-        <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
-          <Box
-            data-testid="whatsapp-bubble"
-            sx={{
-              maxWidth: { xs: '100%', sm: 420 },
-              px: 1.5,
-              py: 1,
-              borderRadius: '12px 12px 2px 12px',
-              backgroundColor: '#005C4B',
-              color: '#E9EDEF',
-              fontSize: 14,
-              lineHeight: 1.45,
-              overflowWrap: 'anywhere',
-              boxShadow: '0 1px 1px rgba(0,0,0,0.25)',
-            }}
-          >
-            <WhatsAppText text={text} />
-            <Stack direction="row" spacing={0.5} sx={{ justifyContent: 'flex-end', alignItems: 'center', mt: 0.5 }}>
-              <Typography component="span" sx={{ fontSize: 11, color: alpha('#E9EDEF', 0.6) }}>
-                ahora
-              </Typography>
-              <DoneAllRounded sx={{ fontSize: 15, color: '#53BDEB' }} />
-            </Stack>
+        {shown.length > visible.length && (
+          <Box sx={{ mt: 1.5, textAlign: 'center' }}>
+            <Button size="small" variant="text" onClick={() => setLimit((n) => n + VISIBLE_STEP * 4)}>
+              Ver más mensajes ({shown.length - visible.length} restantes)
+            </Button>
           </Box>
-        </Box>
-
-        {!recipient.sample && (
-          <Typography variant="caption" sx={{ display: 'block', mt: 1, textAlign: 'right', color: 'text.secondary' }}>
-            Para: {recipient.name}
-            {recipient.phone ? ` · ${recipient.phone}` : ''}
-          </Typography>
         )}
-      </Box>
+      </ChatBackdrop>
     </Box>
   );
 }

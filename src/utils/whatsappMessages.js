@@ -1,115 +1,123 @@
-import { BANK_RATE } from '@/config/app';
-import { formatMoney, formatSigned, samePhone } from '@/utils/format';
+import { formatMoney, round2 } from '@/utils/format';
 
 /**
- * Mensajes de WhatsApp de una ronda (Readme v3 §1 y §3.3). Hay 3 formatos, según el resultado
- * de cada participante:
+ * Mensajes de WhatsApp de una ronda: las plantillas reales y el formato de los importes, en UN solo
+ * archivo. La vista previa de "Crear apuesta" y la de "Editar ronda" arman el texto desde aquí a partir
+ * de la liquidación que devuelve el backend (`calculate` / `edit/preview`), así que si el backend
+ * cambia la redacción solo hay que tocar este módulo.
  *
- *   WON    → ganó
- *   LOST   → perdió
- *   VIRADO → apostó a los dos bandos ("Se vira (Ambos bandos)"): un único mensaje con ambas jugadas
+ * Reglas (una línea por fila, sin cabecera "DIOR"):
  *
- * Si el backend informa el texto exacto de una jugada (`message`), la vista previa lo muestra
- * tal cual. Si no, se arma con las plantillas de este archivo: para cambiar la redacción de los
- * mensajes edita SOLO esta sección. Formato de WhatsApp: *negrita*.
+ *   SINGLE_WIN      Ana                         ← nombre tal como lo escribió el operador
+ *                   🟢 Ganas $19.00
+ *                   Apostaste: $20.00
+ *
+ *   SINGLE_LOSS     Beto
+ *                   🔴 Pierdes $10.00
+ *
+ *   SWITCHED_BOTH   Bando ganador: AZUL         ← un único mensaje por teléfono, sin nombre
+ *                   🟢 Ganas $19.00                (Ganas = suma de la ganancia neta de sus jugadas ganadoras)
+ *                   Apostaste: $20.00              (Apostaste = suma de lo apostado al color ganador)
+ *                   🔴 Pierdes $10.00              (Pierdes = suma de lo apostado al color perdedor)
+ *
+ *  - Importes: USD → `$1,234.50` · CUP → `1,234.50 CUP` (comas de millares y 2 decimales).
+ *  - Un teléfono con varias jugadas al MISMO color recibe un mensaje por cada jugada.
+ *  - Una jugada con `sendable: false` (teléfono sin WhatsApp) no recibe mensaje.
+ *  - En una edición, el mensaje lleva `⚠️ CORRECCIÓN` como primera línea y el resto igual.
  */
-export const MESSAGE_TYPES = ['WON', 'LOST', 'VIRADO'];
 
-const pct = (rate) => `${Math.round(rate * 100)}%`;
-const firstName = (name) => String(name ?? '').trim().split(/\s+/)[0] || 'apostador';
+export const CORRECTION_HEADER = '⚠️ CORRECCIÓN';
 
-/** Texto del mensaje de un destinatario (`recipient` sale de `buildRecipients`). */
-export function buildMessage(recipient, { region, winner, currency }) {
-  const exact = recipient.legs.find((leg) => leg.message)?.message;
-  if (exact) return exact;
+export const MESSAGE_TYPES = ['SINGLE_WIN', 'SINGLE_LOSS', 'SWITCHED_BOTH'];
+export const MESSAGE_TYPE_LABEL = { SINGLE_WIN: 'Ganó', SINGLE_LOSS: 'Perdió', SWITCHED_BOTH: 'Se viró' };
 
-  const money = (value) => formatMoney(value, currency);
-  const side = (key) => region.sideLabels[key] ?? key;
-  const hello = firstName(recipient.name);
-  const [leg] = recipient.legs;
-  const head = ['🟢', '🔴', '🔁'][MESSAGE_TYPES.indexOf(recipient.type)];
-  const results = `Ganó *${side(winner)}* (${region.label}).`;
-  const bye = 'Gracias por jugar con DIOR.';
+/** Motivos por los que una edición reenvía el mensaje de un teléfono (`messages.resend[].reasons`). */
+export const RESEND_REASON_LABELS = {
+  new_participant: 'Participante nuevo',
+  amounts_changed: 'Cambiaron sus montos',
+  winner_color_changed: 'Cambió el color ganador',
+  exchange_rate_changed: 'Cambió el tipo de cambio',
+  currency_changed: 'Cambió la moneda',
+  becomes_combined: 'Pasa a recibir un mensaje combinado',
+  stops_being_combined: 'Deja de recibir un mensaje combinado',
+  text_changed: 'Cambió el texto del mensaje',
+  entries_changed: 'Cambiaron sus apuestas',
+};
 
-  if (recipient.type === 'WON') {
-    return [
-      `${head} *DIOR · Resultado de la pelea*`,
-      results,
-      '',
-      `Hola ${hello}, ¡ganaste! 🎉`,
-      `• Apostaste: ${side(leg.side)} · ${money(leg.amount)}`,
-      `• Ganancia neta (${pct(1 - BANK_RATE)}): *${formatSigned(leg.net, '+', currency)}*`,
-      `• Banco (${pct(BANK_RATE)}): ${money(leg.bankCut)}`,
-      '',
-      bye,
-    ].join('\n');
-  }
+export const reasonLabel = (code) => RESEND_REASON_LABELS[code] ?? String(code).replace(/_/g, ' ');
 
-  if (recipient.type === 'LOST') {
-    return [
-      `${head} *DIOR · Resultado de la pelea*`,
-      results,
-      '',
-      `Hola ${hello}, esta vez no hubo suerte.`,
-      `• Apostaste: ${side(leg.side)} · ${money(leg.amount)}`,
-      `• Pérdida: *${formatSigned(leg.lost || leg.amount, '-', currency)}*`,
-      '',
-      bye,
-    ].join('\n');
-  }
+const digits = (value) => String(value ?? '').replace(/\D/g, '');
 
-  return [
-    `${head} *DIOR · Se vira (Ambos bandos)*`,
-    results,
-    '',
-    `Hola ${hello}, apostaste a los dos bandos:`,
-    ...recipient.legs.map((l) => `• ${side(l.side)}: ${money(l.amount)}`),
-    `Resultado neto: *${formatSigned(recipient.net, recipient.net >= 0 ? '+' : '-', currency)}*`,
-    '',
-    bye,
-  ].join('\n');
+/** Identidad de un destinatario: el E.164 que resolvió el backend o, si no, los dígitos escritos. */
+export const phoneKey = (op) => digits(op?.phoneE164) || digits(op?.phone);
+
+const sum = (list, pick) => round2(list.reduce((total, item) => total + (Number(pick(item)) || 0), 0));
+
+function singleLines(op, money) {
+  if (op.won) return [op.name, `🟢 Ganas ${money(op.net)}`, `Apostaste: ${money(op.amount)}`];
+  return [op.name, `🔴 Pierdes ${money(op.loss > 0 ? op.loss : op.amount)}`];
 }
 
+function switchedLines(ops, winner, money) {
+  const winning = ops.filter((op) => op.side === winner);
+  const losing = ops.filter((op) => op.side !== winner);
+  return [
+    `Bando ganador: ${winner}`,
+    `🟢 Ganas ${money(sum(winning, (op) => op.net))}`,
+    `Apostaste: ${money(sum(winning, (op) => op.amount))}`,
+    `🔴 Pierdes ${money(sum(losing, (op) => op.amount))}`,
+  ];
+}
+
+const singleType = (op) =>
+  op.whatsappType === 'SINGLE_WIN' || op.whatsappType === 'SINGLE_LOSS' ? op.whatsappType : op.won ? 'SINGLE_WIN' : 'SINGLE_LOSS';
+
 /**
- * Un destinatario por persona: las jugadas ganadoras y perdedoras salen cada una en su mensaje y
- * las de quien "se vira" se agrupan por teléfono en un solo mensaje.
+ * Los mensajes reales que se mandarían para una liquidación (`{ operations, currency, winner }`):
+ * [{ key, type, label, phone, phoneE164, names, ops, lines, text }], en el orden de las jugadas.
+ * `correction: true` antepone `⚠️ CORRECCIÓN` (mensajes que reenvía una edición).
  */
-export function buildRecipients(calculation) {
-  const ops = calculation?.operations ?? [];
-  const taken = new Set();
-  const recipients = [];
+export function buildMessages(settlement, { correction = false } = {}) {
+  const { operations = [], currency = 'USD', winner = '' } = settlement ?? {};
+  const money = (value) => formatMoney(value, currency);
 
-  ops.forEach((op, index) => {
-    if (taken.has(index)) return;
-    taken.add(index);
+  const groups = new Map();
+  for (const op of operations) {
+    if (op.sendable === false) continue; // sin WhatsApp: no recibe mensaje
+    const key = phoneKey(op) || `jugada-${op.id}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(op);
+  }
 
-    if (!op.virado) {
-      recipients.push({ key: `op-${index}`, type: op.won ? 'WON' : 'LOST', name: op.name, phone: op.phone, legs: [op] });
-      return;
-    }
-
-    const legs = [op];
-    ops.forEach((other, j) => {
-      if (j !== index && !taken.has(j) && other.virado && samePhone(op.phone, other.phone)) {
-        legs.push(other);
-        taken.add(j);
-      }
-    });
-    const net = legs.reduce((sum, leg) => sum + (leg.net - leg.lost), 0);
-    recipients.push({ key: `op-${index}`, type: 'VIRADO', name: op.name, phone: op.phone, legs, net: Math.round(net * 100) / 100 });
+  const make = (key, type, ops, lines) => ({
+    key,
+    type,
+    label: MESSAGE_TYPE_LABEL[type],
+    phone: ops[0].phone,
+    phoneE164: ops[0].phoneE164 ?? null,
+    names: [...new Set(ops.map((op) => op.name).filter(Boolean))],
+    ops,
+    lines: correction ? [CORRECTION_HEADER, ...lines] : lines,
+    text: (correction ? [CORRECTION_HEADER, ...lines] : lines).join('\n'),
   });
 
-  return recipients;
+  const messages = [];
+  for (const [key, ops] of groups) {
+    if (ops.some((op) => op.whatsappType === 'SWITCHED_BOTH')) {
+      messages.push(make(`${key}-combinado`, 'SWITCHED_BOTH', ops, switchedLines(ops, winner, money)));
+    } else {
+      ops.forEach((op) => messages.push(make(`${key}-${op.id}`, singleType(op), [op], singleLines(op, money))));
+    }
+  }
+  return messages;
 }
 
-/** Destinatario de ejemplo para enseñar el formato de un mensaje que esta ronda no necesita. */
-export function sampleRecipient(type, { winner, currency }) {
-  const k = currency === 'CUP' ? 200 : 1; // 100 USD ↔ 20,000 CUP
-  const other = winner === 'AZUL' ? 'BLANCO' : 'AZUL';
-  const won = { side: winner, amount: 100 * k, won: true, net: 95 * k, lost: 0, bankCut: 5 * k };
-  const lost = { side: other, amount: type === 'VIRADO' ? 50 * k : 100 * k, won: false, net: 0, lost: type === 'VIRADO' ? 50 * k : 100 * k, bankCut: 0 };
-
-  if (type === 'WON') return { key: 'sample', type, name: 'Ana', phone: '', legs: [won], sample: true };
-  if (type === 'LOST') return { key: 'sample', type, name: 'Ana', phone: '', legs: [lost], sample: true };
-  return { key: 'sample', type, name: 'Ana', phone: '', legs: [won, lost], net: won.net - lost.lost, sample: true };
+/** Cuántos mensajes hay de cada formato: { SINGLE_WIN, SINGLE_LOSS, SWITCHED_BOTH }. */
+export function countByType(messages) {
+  const counts = Object.fromEntries(MESSAGE_TYPES.map((type) => [type, 0]));
+  for (const message of messages) counts[message.type] += 1;
+  return counts;
 }
+
+/** Jugadas de la liquidación cuyo teléfono no recibirá WhatsApp (`sendable: false`). */
+export const unsendableOperations = (settlement) => (settlement?.operations ?? []).filter((op) => op.sendable === false);

@@ -1,254 +1,215 @@
 import axiosClient from './axiosClient';
-import { CUP_SENT_IN_THOUSANDS, DEFAULT_CURRENCY } from '@/config/app';
-import { realAmount, round2, toNumber } from '@/utils/format';
-import { viradoFlags } from '@/utils/virado';
+import {
+  normalizeBank,
+  normalizeEditMessages,
+  normalizeRound,
+  normalizeSettlement,
+  toCurrency,
+  upper,
+} from './normalizers';
+import { round2, toNumber } from '@/utils/format';
 
 /**
- * Métodos del Readme §2:  getBankSummary · calculateRound · distributeRound · getHistory
+ * Endpoints de rondas y banco. Este módulo traduce en los dos sentidos: lo que sale usa los nombres
+ * del backend (`winnerColor`, `entries[].bettorName`, `amountBet`…) y lo que vuelve se normaliza (ver
+ * `normalizers.js`) a lo que consumen los componentes.
  *
- * El contrato real del backend está en `docs/API.md` (repo backend). La interfaz sigue
- * trabajando con su propio shape (bet `winner`/`bettors`, rondas con `date`/`totalBet`/`status`),
- * así que este módulo es el único lugar que traduce en los dos sentidos: lo que sale usa los
- * nombres del backend y lo que vuelve se normaliza a lo que consumen los componentes.
+ * Moneda: el operador escribe los montos en DÓLARES. Con CUP escribe además `exchangeRate` (CUP por
+ * 1 USD) y el backend convierte; el frontend no multiplica nada. Con USD no se envía `exchangeRate`.
  */
 
-const upper = (value) => String(value ?? '').trim().toUpperCase();
-const money = (value) => round2(toNumber(value, 0));
-/** Moneda de una ronda: CUP o USD (si el backend no la informa, USD como antes). */
-const toCurrency = (value) => (upper(value) === 'CUP' ? 'CUP' : DEFAULT_CURRENCY);
+/** Clave de idempotencia (UUID v4). `crypto.randomUUID` solo existe en contextos seguros (https/localhost). */
+export function newIdempotencyKey() {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
 
-/** Nueva clave de idempotencia por distribución (el backend la exige y repite ronda si se reusa). */
-const newIdempotencyKey = () => crypto.randomUUID();
+/* ───────────────────────── Cuerpo de la petición ───────────────────────── */
+
+/**
+ * Cuerpo común de `calculate`, de `edit/preview` y de `PUT`, y base de `distribute`.
+ * `request` = { region, winner, currency, exchangeRate, bettors: [{ name, phone, side, amount }] } con
+ * `amount` en dólares (tal como lo escribió el operador) y `exchangeRate` numérico (solo CUP).
+ */
+function toRoundBody({ region, winner, bettors, currency, exchangeRate }) {
+  const code = toCurrency(currency);
+  const body = { region: upper(region), currency: code };
+
+  if (code === 'CUP') {
+    const rate = Number(exchangeRate);
+    if (!(rate > 0)) throw new Error('Falta el tipo de cambio (CUP por 1 USD).');
+    body.exchangeRate = rate;
+  }
+
+  body.winnerColor = upper(winner);
+  body.entries = (bettors ?? []).map((bettor) => ({
+    bettorName: String(bettor?.name ?? '').trim(),
+    phone: String(bettor?.phone ?? '').trim(),
+    selectedColor: upper(bettor?.side),
+    amountBet: round2(toNumber(bettor?.amount)),
+  }));
+  return body;
+}
+
+const fromRequest = ({ region, winner, currency, exchangeRate }) => ({ region, winner, currency, exchangeRate });
 
 /* ───────────────────────── Banco ───────────────────────── */
 
 /**
- * Saldo de una moneda dentro del resumen del banco. El Readme v3 pide el contador en CUP y USD
- * sin fijar los nombres de los campos, así que se aceptan las formas habituales:
- *   { balances: { CUP, USD } } · { totalBalance: { CUP, USD } } · { totalBalanceCUP, totalBalanceUSD }
- * y, para un backend anterior a la moneda, un `totalBalance` numérico que cuenta como USD.
- */
-function readBalance(data, currency) {
-  const code = currency.toLowerCase();
-  const group = [data?.balances, data?.totalBalance, data?.bank].find((o) => o && typeof o === 'object');
-  const nested = group && Object.keys(group).find((key) => key.toLowerCase() === code);
-  if (nested !== undefined) return group[nested];
-
-  const flat = Object.keys(data ?? {}).find((key) => /balance|bank/i.test(key) && key.toLowerCase().includes(code));
-  if (flat !== undefined) return data[flat];
-
-  return currency === DEFAULT_CURRENCY && typeof data?.totalBalance !== 'object' ? data?.totalBalance : 0;
-}
-
-/**
- * GET /api/bank/summary →
- * { totalBalance, totalMoved, roundsCount, updatedAt } + el saldo en CUP (ver `readBalance`)
- *
- * Los saldos son el contador "BANCO ACUMULADO (5%)" en CUP y USD (Readme v3 §4); `total` sigue
- * siendo el de USD. El historial del panel se arma con las rondas, pero los totales se exponen
- * tal como los devuelve el backend.
+ * GET /api/bank/summary → { balances: { USD, CUP }, moved: { USD, CUP }, roundsCount, updatedAt }
+ * (el backend repite `totalBalance` y `totalMoved` en USD: se ignoran).
  */
 export async function getBankSummary() {
   const { data } = await axiosClient.get('/api/bank/summary');
-  const balances = { USD: money(readBalance(data, 'USD')), CUP: money(readBalance(data, 'CUP')) };
-
-  return {
-    total: balances.USD,
-    balances,
-    totalMoved: money(data?.totalMoved),
-    roundsCount: toNumber(data?.roundsCount, 0),
-    updatedAt: data?.updatedAt ?? null,
-  };
+  return normalizeBank(data);
 }
 
 /* ───────────────────────── Cálculo ───────────────────────── */
 
 /**
- * Una jugada de la UI (`name`/`side`/`amount`) al shape del backend. En CUP el monto es el que
- * escribió el operador, en miles (20 = 20,000 CUP): ver `CUP_SENT_IN_THOUSANDS`.
+ * POST /api/rounds/calculate  (no escribe nada)
+ * → liquidación normalizada: { region, currency, exchangeRate, winner, operations[], totalBet, totalPaid,
+ *   bankProfit, netMargin, solvencyWarning, totalNet, totalLost }
  */
-function toEntryDto(bettor, currency) {
-  const typed = round2(toNumber(bettor?.amount));
-  return {
-    bettorName: String(bettor?.name ?? '').trim(),
-    phone: String(bettor?.phone ?? '').trim(),
-    selectedColor: upper(bettor?.side),
-    amountBet: currency === 'CUP' && !CUP_SENT_IN_THOUSANDS ? realAmount(typed, 'CUP') : typed,
-  };
-}
-
-/** Cuerpo de `calculate` y de `entries` en `distribute`: { region, winnerColor, currency, entries }. */
-function toRoundDto({ region, winner, bettors, currency }) {
-  const code = toCurrency(currency);
-  return {
-    region: upper(region),
-    winnerColor: upper(winner),
-    currency: code,
-    entries: (bettors ?? []).map((bettor) => toEntryDto(bettor, code)),
-  };
-}
-
-/**
- * Una jugada liquidada por el backend
- * (`{ bettorName, phone, phoneE164, sendable, selectedColor, amountBet, status, netProfit,
- *     bankCut, payout, loss }`) al shape que pinta la lista de resultados.
- * `virado` llega marcado por el backend si lo informa (`virado`, `isVirado` o `status: 'VIRADO'`);
- * en `normalizeCalculation` se completa con la detección por teléfono. `message` es el texto
- * exacto de WhatsApp, si el backend lo devuelve.
- */
-function normalizeOperation(entry, index) {
-  const status = upper(entry?.status);
-  const won = status === 'WON';
-  const amount = money(entry?.amountBet);
-  const net = money(entry?.netProfit);
-
-  return {
-    id: entry?.id ?? index + 1,
-    name: String(entry?.bettorName ?? ''),
-    phone: String(entry?.phone ?? ''),
-    side: upper(entry?.selectedColor),
-    amount,
-    won,
-    net,
-    lost: money(entry?.loss),
-    bankCut: entry?.bankCut != null ? money(entry.bankCut) : won ? round2(amount - net) : 0,
-    virado: status === 'VIRADO' || entry?.virado === true || entry?.isVirado === true,
-    viradoOnly: status === 'VIRADO',
-    message: typeof entry?.message === 'string' && entry.message.trim() ? entry.message : null,
-  };
-}
-
-function normalizeCalculation(data, request) {
-  const currency = toCurrency(data?.currency ?? request.currency);
-  const raw = (data?.entries ?? []).map(normalizeOperation);
-  const flags = viradoFlags(raw);
-  const operations = raw.map((op, index) => ({ ...op, virado: op.virado || flags[index] }));
-  const totalBet = money(data?.totalMoved);
-
-  // Control de unidades: lo que devuelve el servidor debe coincidir con lo que se escribió (en CUP,
-  // multiplicado por 1000). Si no, el contrato de moneda no está alineado y se avisa antes de distribuir.
-  const expected = round2((request.bettors ?? []).reduce((sum, b) => sum + realAmount(toNumber(b?.amount), currency), 0));
-
-  return {
-    // El cálculo es una simulación: el backend no devuelve id ni escribe nada.
-    calculationId: null,
-    region: data?.region ?? request.region,
-    winner: upper(data?.winnerColor ?? request.winner),
-    currency,
-    operations,
-    totalBet,
-    totalNet: round2(operations.reduce((sum, op) => sum + op.net, 0)),
-    totalLost: round2(operations.reduce((sum, op) => sum + op.lost, 0)),
-    bankProfit: money(data?.bankProfit),
-    amountCheck: { expected, received: totalBet, ok: Math.abs(expected - totalBet) < 0.01 },
-  };
-}
-
-/**
- * POST /api/rounds/calculate
- * Envía { region, winnerColor, currency, entries: [{ bettorName, phone, selectedColor, amountBet }] }
- * y devuelve la liquidación normalizada a { currency, operations: [{ name, phone, side, amount, won,
- * net, lost, bankCut, virado }], totalBet, totalNet, totalLost, bankProfit }.
- */
-export async function calculateRound({ region, winner, bettors, currency }) {
-  const request = { region, winner, bettors, currency };
-  const { data } = await axiosClient.post('/api/rounds/calculate', toRoundDto(request));
-  return normalizeCalculation(data, request);
+export async function calculateRound(request) {
+  const { data } = await axiosClient.post('/api/rounds/calculate', toRoundBody(request));
+  return normalizeSettlement(data, fromRequest(request));
 }
 
 /* ───────────────────────── Distribución ───────────────────────── */
 
 /**
- * POST /api/rounds/distribute   (multipart/form-data)
- * Campos: photo (archivo obligatorio), region, winnerColor, currency, entries (JSON) e Idempotency-Key.
- * Responde { replayed, queued, bank: { totalBalance, ... }, round: { id, ... } }: se normaliza
- * a lo que consume el panel después de distribuir (ronda, total del banco y mensajes encolados).
+ * POST /api/rounds/distribute  (multipart/form-data)
+ * Campos: photo (JPG/PNG/WEBP ≤ 10 MB), region, currency, exchangeRate (solo CUP, texto), winnerColor,
+ * entries (JSON en texto). La cabecera `Idempotency-Key` es obligatoria: el que llama genera UNA clave
+ * por intento de distribución y la reutiliza si reintenta lo mismo (así el backend no duplica la ronda).
+ * → { replayed, queued, bank, round }
  */
-export async function distributeRound({ region, winner, bettors, currency, photo }) {
-  const { region: regionDto, winnerColor, currency: currencyDto, entries } = toRoundDto({ region, winner, bettors, currency });
+export async function distributeRound({ photo, idempotencyKey, ...request }) {
+  if (!idempotencyKey) throw new Error('distributeRound necesita una Idempotency-Key por intento.');
+  const body = toRoundBody(request);
 
   const form = new FormData();
   if (photo) form.append('photo', photo);
-  form.append('region', regionDto);
-  form.append('winnerColor', winnerColor);
-  form.append('currency', currencyDto);
-  form.append('entries', JSON.stringify(entries));
+  form.append('region', body.region);
+  form.append('currency', body.currency);
+  if (body.currency === 'CUP') form.append('exchangeRate', String(body.exchangeRate));
+  form.append('winnerColor', body.winnerColor);
+  form.append('entries', JSON.stringify(body.entries));
 
   const { data } = await axiosClient.post('/api/rounds/distribute', form, {
-    headers: {
-      'Content-Type': 'multipart/form-data',
-      'Idempotency-Key': newIdempotencyKey(),
-    },
-    timeout: 120_000, // la subida de la foto + el envío de WhatsApp pueden tardar
+    headers: { 'Content-Type': 'multipart/form-data', 'Idempotency-Key': idempotencyKey },
+    timeout: 120_000, // subir la foto y encolar los WhatsApp puede tardar
   });
 
   return {
-    roundId: data?.round?.id ?? null,
-    // `queued` son los mensajes encolados en esta petición (0 en un reintento idempotente).
-    messagesSent: toNumber(data?.queued, 0),
-    bankTotal: data?.bank?.totalBalance !== undefined ? money(data.bank.totalBalance) : null,
-    message: 'Ronda distribuida correctamente.',
+    replayed: data?.replayed === true, // true = reintento: la ronda ya existía y no se creó otra
+    queued: toNumber(data?.queued, 0), // mensajes de WhatsApp realmente encolados en esta petición
+    bank: normalizeBank(data?.bank),
+    round: normalizeRound(data?.round),
   };
 }
 
 /* ───────────────────────── Historial ───────────────────────── */
 
 /**
- * Una jugada del historial
- * (`{ id, bettorName, phone, phoneE164, selectedColor, amountBet, netProfit, bankCut, payout,
- *     status, whatsappStatus, whatsappError }`) al shape del detalle del panel.
- * El historial no trae `loss`: lo perdido por una jugada perdedora es su monto completo.
+ * GET /api/rounds/history?region&currency&voided&limit&offset
+ * Por defecto solo las rondas activas; `voided: true` lista únicamente las anuladas. Llegan las más
+ * recientes primero. → { rounds[], pagination: { total, limit, offset } }
  */
-function normalizeHistoryEntry(entry, index) {
-  const won = upper(entry?.status) === 'WON';
+export async function getHistory({ region, currency, voided = false, limit = 20, offset = 0 } = {}) {
+  const params = { limit, offset };
+  if (region) params.region = upper(region);
+  if (currency) params.currency = upper(currency);
+  if (voided) params.voided = 'true';
 
+  const { data } = await axiosClient.get('/api/rounds/history', { params });
+  const rounds = (data?.rounds ?? []).map(normalizeRound);
   return {
-    id: String(entry?.id ?? index + 1),
-    name: String(entry?.bettorName ?? ''),
-    phone: String(entry?.phone ?? ''),
-    phoneE164: entry?.phoneE164 ?? null,
-    side: upper(entry?.selectedColor),
-    amount: money(entry?.amountBet),
-    won,
-    net: money(entry?.netProfit),
-    lost: won ? 0 : money(entry?.amountBet),
-    whatsappStatus: upper(entry?.whatsappStatus),
-    whatsappError: entry?.whatsappError ?? null,
+    rounds,
+    pagination: {
+      total: toNumber(data?.pagination?.total, rounds.length),
+      limit: toNumber(data?.pagination?.limit, limit),
+      offset: toNumber(data?.pagination?.offset, offset),
+    },
+  };
+}
+
+const MAX_SCAN_PAGES = 20; // 2,000 rondas como máximo al buscar una por id
+
+/**
+ * No existe GET /api/rounds/:id, así que una ronda se localiza recorriendo el historial:
+ * primero entre las activas y luego entre las anuladas. → { round, voided } o null si no aparece.
+ */
+export async function findRound(id) {
+  const wanted = String(id);
+  for (const voided of [false, true]) {
+    let offset = 0;
+    for (let page = 0; page < MAX_SCAN_PAGES; page += 1) {
+      const { rounds, pagination } = await getHistory({ voided, limit: 100, offset });
+      const round = rounds.find((item) => item.id === wanted);
+      if (round) return { round, voided };
+      offset += 100;
+      if (offset >= pagination.total) break;
+    }
+  }
+  return null;
+}
+
+/* ───────────────────────── Anular y editar ───────────────────────── */
+
+/**
+ * DELETE /api/rounds/:id  (anulación lógica; repetirla es seguro) con motivo opcional (≤ 200).
+ * Revierte el banco en la moneda de la ronda, cancela los mensajes pendientes y no avisa a nadie.
+ * Errores: 404, 409 BANK_REVERSAL_NEGATIVE. → { round, bank }
+ */
+export async function voidRound(id, reason) {
+  const text = String(reason ?? '').trim();
+  const { data } = await axiosClient.delete(`/api/rounds/${encodeURIComponent(id)}`, text ? { data: { reason: text } } : undefined);
+  return { round: normalizeRound(data?.round), bank: normalizeBank(data?.bank) };
+}
+
+/**
+ * POST /api/rounds/:id/edit/preview  (no escribe nada; mismo cuerpo que calculate)
+ * → { roundId, revision, settlement, bank: { before, after, delta }, messages: { resend, unchanged, removed } }
+ */
+export async function previewRoundEdit(id, request) {
+  const { data } = await axiosClient.post(`/api/rounds/${encodeURIComponent(id)}/edit/preview`, toRoundBody(request));
+  const revision = Number(data?.revision);
+  return {
+    roundId: String(data?.roundId ?? id),
+    revision: Number.isInteger(revision) ? revision : null,
+    settlement: normalizeSettlement(data?.settlement, fromRequest(request)),
+    bank: {
+      before: normalizeBank(data?.bank?.before),
+      after: normalizeBank(data?.bank?.after),
+      delta: normalizeBank(data?.bank?.delta),
+    },
+    messages: normalizeEditMessages(data?.messages),
   };
 }
 
 /**
- * Una ronda del backend (`{ id, region, winnerColor, currency, photoUrl, bankProfit, totalMoved,
- * totalPaid, netMargin, solvencyWarning, createdAt, entries }`) a la fila que pinta la tabla.
- * Los importes de la ronda están en su `currency` (CUP o USD).
+ * PUT /api/rounds/:id  (editar): el cuerpo de calculate más `expectedRevision` (obligatorio: la revisión
+ * que cargó la pantalla) y `reason` opcional (≤ 200). Reenvía WhatsApp solo a los teléfonos afectados.
+ * Errores: 409 REVISION_MISMATCH · 409 ROUND_VOIDED · 404 · 400.
+ * → { round, bank, queued, messages }
  */
-function normalizeRound(round) {
-  const entries = (round?.entries ?? []).map(normalizeHistoryEntry);
+export async function updateRound(id, { expectedRevision, reason, ...request }) {
+  if (!Number.isInteger(expectedRevision)) throw new Error('Falta la revisión de la ronda (expectedRevision).');
+  const body = { ...toRoundBody(request), expectedRevision };
+  const text = String(reason ?? '').trim();
+  if (text) body.reason = text;
 
+  const { data } = await axiosClient.put(`/api/rounds/${encodeURIComponent(id)}`, body);
   return {
-    id: String(round?.id ?? ''),
-    region: round?.region ?? null,
-    date: round?.createdAt ?? null,
-    currency: toCurrency(round?.currency),
-    winner: upper(round?.winnerColor),
-    totalBet: money(round?.totalMoved),
-    bankProfit: money(round?.bankProfit),
-    bettorsCount: entries.length,
-    // El backend solo devuelve rondas distribuidas: no existe un estado de cancelación.
-    status: 'COMPLETED',
-    photoUrl: round?.photoUrl ?? null,
-    entries,
+    round: normalizeRound(data?.round),
+    bank: normalizeBank(data?.bank),
+    queued: toNumber(data?.queued, 0),
+    messages: normalizeEditMessages(data?.messages),
   };
-}
-
-/**
- * GET /api/rounds/history?region=RD|CUBA
- * El backend filtra por región y devuelve { rounds: [...], pagination }. Llega la más reciente
- * primero: no se reordena ni se vuelve a filtrar acá.
- */
-export async function getHistory({ region } = {}) {
-  const { data } = await axiosClient.get('/api/rounds/history', {
-    params: region ? { region } : undefined,
-  });
-  return (data?.rounds ?? []).map(normalizeRound);
 }
