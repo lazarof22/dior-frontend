@@ -37,6 +37,8 @@ Scripts disponibles:
 | `npm run dev`     | Servidor de desarrollo con recarga instantánea (puerto 5173)         |
 | `npm run build`   | Compilación de producción en `dist/`                                 |
 | `npm run preview` | Sirve `dist/` localmente (puerto 4173) para probar la compilación    |
+| `npm test`        | Tests (Vitest + Testing Library), en `tests/`                        |
+| `npm run lint`    | ESLint sobre todo el proyecto                                        |
 
 Depurar en Chrome desde VS Code: con `npm run dev` en marcha, pulsa **F5** (configuración incluida en `.vscode/launch.json`).
 
@@ -49,7 +51,11 @@ Depurar en Chrome desde VS Code: con `npm run dev` en marcha, pulsa **F5** (conf
   badges **GANÓ** (verde, neto = monto − 5 %) y **PERDIÓ** (rojo) → **vista previa de los 3 mensajes de WhatsApp** →
   **Subir foto de la apuesta** → **Distribuir**.
   Al distribuir se actualiza el contador del banco y la ronda aparece en el historial.
-- En **CUP** el monto se escribe **en miles** (`20` = 20,000 CUP; la ayuda bajo el campo lo confirma). En USD, normal.
+- Cada monto se escribe en **USD o en CUP** (selector dentro del campo *Monto*). Un monto en pesos pasa la ronda a CUP; los
+  dólares de esa ronda se convierten con el **cambio**, que solo se pide si hay alguno.
+- **WhatsApp** (menú lateral): estado del teléfono que envía, código QR para vincularlo, reconectar, desvincular y cola de
+  mensajes. En el demo la conexión y el QR son simulados.
+- En el detalle de una ronda del historial: **reenviar** los mensajes fallidos y **corregir el teléfono** de los que no salieron.
 - Si el mismo teléfono apuesta a los dos lados, las dos filas muestran **"Se vira (Ambos bandos)"**.
 - Historial con búsqueda, filtros (Todas / Completadas / Canceladas), paginación y "Ver todo".
 - Notificaciones, menú del operador y diseño adaptable (móvil con menú lateral tipo *drawer*).
@@ -133,8 +139,8 @@ previa de los 3 mensajes de WhatsApp. El Readme **no define el JSON exacto**, as
 | Qué | Cómo lo envía / lo lee el frontend |
 | --- | ---------------------------------- |
 | **Moneda de la ronda** | `calculate` y `distribute` envían `currency: "CUP"` o `"USD"` (en `distribute` va como un campo más del `multipart`). La respuesta puede devolver `currency`; si no, se usa la elegida. Una ronda del historial sin `currency` cuenta como **USD**. |
-| **Montos en CUP** | El operador escribe **miles** (`20` = 20,000 CUP) y el frontend envía **lo que se escribió** (`amountBet: 20`); el backend multiplica por 1000 ("Convierte CUP (miles) / USD"). Todo lo que devuelve el backend (`amountBet`, `netProfit`, `totalMoved`, `bankProfit`…) se interpreta como monto **real**. Si tu backend espera el monto real (20000), pon `CUP_SENT_IN_THOUSANDS = false` en `src/config/app.js` y el panel enviará 20000. |
-| **Aviso de unidades** | Antes de distribuir, el panel compara el `totalMoved` que devolvió el servidor con lo escrito (×1000 en CUP). Si no coinciden (p. ej. 30 vs 30,000 CUP) muestra un aviso amarillo. No bloquea nada: sirve para detectar enseguida un desajuste de unidades. |
+| **Moneda de cada monto** | Cada jugada envía `amountBet` tal como se escribió y `amountCurrency: "USD"` o `"CUP"` (CUP solo en rondas en CUP). El backend convierte los dólares con `exchangeRate`, que solo se envía si hay alguno, y devuelve `rawAmount` + `amountCurrency` (lo escrito) y `amountBet` (monto real en la moneda de la ronda). **Requiere el backend con la migración `009_amount_currency`.** |
+| **WhatsApp** | `GET /api/whatsapp/status` y `/outbox`, `POST /api/whatsapp/reconnect` y `/unlink`, `POST /api/rounds/:id/resend` y `PATCH /api/rounds/:id/entries/:entryId/phone`. Los códigos de `whatsappError` se traducen en `src/utils/whatsappErrors.js`. |
 | **Banco en CUP y USD** | `GET /api/bank/summary`: se lee `balances: { CUP, USD }`, o `totalBalance: { CUP, USD }`, o campos planos (`totalBalanceCUP`, `totalBalanceUSD`). Si solo llega un `totalBalance` numérico se toma como USD y el CUP queda en 0. |
 | **"Se vira (Ambos bandos)"** | El frontend lo detecta solo: mismo teléfono (se ignoran espacios, guiones y el prefijo de país) en lados opuestos. Si el backend marca la jugada (`virado: true`, `isVirado: true` o `status: "VIRADO"`) también se respeta. |
 | **Mensajes de WhatsApp** | Si cada jugada trae `message` (el texto exacto que enviará el backend) la vista previa lo muestra tal cual. Si no, arma el texto con las plantillas de **`src/utils/whatsappMessages.js`**. |
@@ -153,7 +159,8 @@ ejemplo. **Las plantillas actuales son provisionales**: para usar la redacción 
 dior-frontend/
 ├── index.html
 ├── vite.config.js            # alias "@" → src, chunks de librerías, avisos de producción
-├── vercel.json               # reescritura SPA: todas las rutas → /index.html
+├── vercel.json               # reescritura SPA y cabeceras de seguridad (CSP)
+├── eslint.config.js · tests/
 ├── .env / .env.production / .env.example
 ├── .vscode/                  # extensiones recomendadas, depuración en Chrome, formato al guardar
 ├── public/favicon.svg
@@ -165,12 +172,14 @@ dior-frontend/
     ├── api/
     │   ├── axiosClient.js    # instancia Axios (VITE_API_URL, Bearer, manejo de 401)
     │   ├── auth.api.js       # operatorLogin
-    │   ├── rounds.api.js     # getBankSummary · calculateRound · distributeRound · getHistory
+    │   ├── rounds.api.js     # banco, cálculo, distribución, historial, editar, anular, reenviar y corregir teléfono
+    │   ├── whatsapp.api.js   # estado, cola, reconectar y desvincular
     │   └── mock/             # backend simulado (solo modo demo)
-    ├── context/              # AuthContext · BankContext (refresco cada 30 s) · NotificationsContext
+    ├── context/              # AuthContext · BankContext (refresco cada 30 s) · WhatsappContext · NotificationsContext
     ├── pages/
     │   ├── OperatorLoginPage.jsx
-    │   └── DashboardPage.jsx
+    │   ├── DashboardPage.jsx · EditRoundPage.jsx
+    │   └── WhatsappPage.jsx
     ├── components/
     │   ├── layout/           # AppLayout · Sidebar · TopbarDIOR · ProtectedRoute
     │   ├── dashboard/        # EventHeroCard · BetSummaryCard · TotalAssetCard · AssetDonut
@@ -233,6 +242,10 @@ TablePagination, TableRow, Tabs, TextField, ToggleButton, ToggleButtonGroup, Too
    - `VITE_USE_MOCK` = `false`
 3. Despliega. `vercel.json` ya incluye la reescritura para que las rutas de la SPA (`/login`, `/?region=…`) no den 404 al recargar.
 4. En el backend, permite **CORS** desde el dominio de Vercel.
+
+**Política de seguridad (CSP).** `vercel.json` solo permite scripts, imágenes y fuentes del propio sitio, y la compilación limita
+las conexiones al backend de `VITE_API_URL` (`connectPolicy` en `vite.config.js`). Si añades un servicio externo (analítica, imágenes
+de otro dominio…) hay que sumarlo ahí; si cambias `VITE_API_URL`, basta con volver a desplegar.
 
 Las variables `VITE_*` se incorporan **al compilar**: si las cambias en Vercel, hay que volver a desplegar.
 

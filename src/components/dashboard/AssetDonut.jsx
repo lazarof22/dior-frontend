@@ -33,13 +33,11 @@ export default function AssetDonut({ segments, centerTop, centerBottom, emptyLab
   const active = segments.filter((s) => s.value > 0);
   const usable = Math.PI - GAP * Math.max(0, active.length - 1);
 
-  let cursor = 0;
-  const arcs = active.map((s) => {
+  const arcs = active.reduce((list, s) => {
     const span = (s.value / total) * usable;
-    const start = cursor;
-    cursor += span + GAP;
-    return { ...s, start, end: start + span, mid: start + span / 2, pct: Math.round((s.value / total) * 100) };
-  });
+    const start = list.length ? list[list.length - 1].end + GAP : 0; // cada arco empieza donde acaba el anterior
+    return [...list, { ...s, start, end: start + span, mid: start + span / 2, pct: Math.round((s.value / total) * 100) }];
+  }, []);
 
   const strokeFor = { azul: `url(#${uid}-azul)`, blanco: `url(#${uid}-blanco)`, hatch: `url(#${uid}-hatch)` };
 

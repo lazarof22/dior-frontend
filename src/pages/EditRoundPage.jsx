@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link as RouterLink, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -124,7 +124,7 @@ function EditorWorkspace({ round, onReload }) {
   const [saveError, setSaveError] = useState(null); // { kind, message }
   const [reloading, setReloading] = useState(false);
   const previewRef = useRef(null);
-  const initialRef = useRef(toInitial(round));
+  const [initial] = useState(() => toInitial(round)); // el editor solo la lee al montarse
 
   const step = preview ? 1 : 0;
 
@@ -218,7 +218,7 @@ function EditorWorkspace({ round, onReload }) {
         <RoundForm
           region={region}
           onRegionChange={setRegionCode}
-          initial={initialRef.current}
+          initial={initial}
           title="Apostadores de la ronda"
           subtitle="Corrige la región, la moneda y el cambio, el color ganador o los apostadores (puedes agregar y quitar) y mira la vista previa antes de guardar."
           submitLabel="Vista previa de la edición"

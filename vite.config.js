@@ -2,6 +2,24 @@ import { fileURLToPath, URL } from 'node:url';
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 
+/**
+ * Limita en la compilación a qué servidor puede conectarse la página: solo al backend de VITE_API_URL. El
+ * resto de la política (CSP) es fijo y va como cabecera en vercel.json; el navegador aplica las dos.
+ */
+function connectPolicy(apiUrl) {
+  return {
+    name: 'dior-connect-policy',
+    apply: 'build',
+    transformIndexHtml: () => [
+      {
+        tag: 'meta',
+        attrs: { 'http-equiv': 'Content-Security-Policy', content: `connect-src 'self'${apiUrl ? ` ${new URL(apiUrl).origin}` : ''}` },
+        injectTo: 'head-prepend',
+      },
+    ],
+  };
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
 
@@ -15,7 +33,7 @@ export default defineConfig(({ mode }) => {
   }
 
   return {
-    plugins: [react()],
+    plugins: [react(), connectPolicy(env.VITE_USE_MOCK === 'true' ? null : env.VITE_API_URL || 'http://localhost:3000')],
     resolve: {
       // import Algo from '@/components/...'  →  src/components/...
       alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },

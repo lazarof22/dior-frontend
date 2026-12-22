@@ -304,7 +304,8 @@ export function settlePending(round, now = Date.now()) {
 }
 
 const omit = (object, key) => {
-  const { [key]: _omitted, ...rest } = object;
+  const rest = { ...object };
+  delete rest[key];
   return rest;
 };
 
