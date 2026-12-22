@@ -8,12 +8,14 @@ export const CONNECTION_STATUS = {
   disconnected: {
     label: 'Desconectado',
     color: colors.red,
-    detail: 'Los mensajes quedan en cola y salen cuando vuelva la conexión. Si no vuelve sola, pulsa Reconectar.',
+    detail:
+      'Los mensajes quedan en cola y salen cuando vuelva la conexión. Pulsa Reconectar para intentarlo ahora: si no hay un teléfono vinculado, aparecerá el código QR.',
   },
   not_applicable: {
     label: 'Sin teléfono vinculado',
     color: colors.textDisabled,
-    detail: 'El servidor no envía desde un teléfono propio, así que no hay nada que vincular aquí.',
+    detail:
+      'El servidor está configurado para no enviar desde un teléfono propio, por eso no hay código QR. Para vincular uno debe arrancar con WHATSAPP_PROVIDER=baileys.',
   },
 };
 
