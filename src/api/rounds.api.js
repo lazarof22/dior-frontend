@@ -58,6 +58,16 @@ function toRoundBody({ region, winner, bettors, currency, exchangeRate }) {
   return body;
 }
 
+/**
+ * Un backend anterior a `amountCurrency` ignora el campo y tomaría 5000 pesos como 5000 dólares. Se detecta
+ * porque no lo devuelve: se corta aquí, en el cálculo o la vista previa, antes de poder distribuir o guardar.
+ */
+function assertPesosUnderstood(request, entries) {
+  const sent = (request.bettors ?? []).filter((bettor) => toCurrency(bettor?.currency) === 'CUP').length;
+  const understood = (entries ?? []).filter((entry) => toCurrency(entry?.amountCurrency) === 'CUP').length;
+  if (sent !== understood) throw new Error('El servidor todavía no acepta montos en pesos: hay que actualizarlo antes de usar esta opción.');
+}
+
 const fromRequest = ({ region, winner, currency, exchangeRate }) => ({ region, winner, currency, exchangeRate });
 
 /* ───────────────────────── Banco ───────────────────────── */
@@ -80,6 +90,7 @@ export async function getBankSummary() {
  */
 export async function calculateRound(request) {
   const { data } = await axiosClient.post('/api/rounds/calculate', toRoundBody(request));
+  assertPesosUnderstood(request, data?.entries);
   return normalizeSettlement(data, fromRequest(request));
 }
 
@@ -202,6 +213,7 @@ export async function correctEntryPhone(roundId, entryId, phone) {
  */
 export async function previewRoundEdit(id, request) {
   const { data } = await axiosClient.post(`/api/rounds/${encodeURIComponent(id)}/edit/preview`, toRoundBody(request));
+  assertPesosUnderstood(request, data?.settlement?.entries);
   const revision = Number(data?.revision);
   return {
     roundId: String(data?.roundId ?? id),

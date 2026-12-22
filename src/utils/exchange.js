@@ -27,6 +27,8 @@ function splitNumber(text, { thousands = false } = {}) {
   return { int: match[1] || '0', frac: match[2] ?? '' };
 }
 
+const DOT_THOUSANDS = /^[1-9]\d{0,2}(?:\.\d{3})+$/; // 5.000 · 1.250.000: miles con punto, no decimales
+
 const trimZeros = (frac) => frac.replace(/0+$/, '');
 const cleanInt = (int) => int.replace(/^0+(?=\d)/, '') || '0';
 
@@ -55,11 +57,14 @@ export function parseRate(text) {
 
 /**
  * Monto (dólares o pesos): hasta 2 decimales, mayor que 0. Acepta "20", "20.5", "20,5" y "1,250.50".
+ * Los miles con punto ("5.000") se rechazan: leerlos como decimales convertiría 5000 pesos en 5.
  * → { ok: true, value, cents } o { ok: false, error }.
  */
 export function parseAmount(text) {
   if (!String(text ?? '').trim()) return { ok: false, error: 'Monto mayor a 0' };
-  const parts = splitNumber(text, { thousands: true });
+  const raw = String(text).trim();
+  if (DOT_THOUSANDS.test(raw)) return { ok: false, error: `Para miles escribe ${raw.replace(/\./g, '')}` };
+  const parts = splitNumber(raw, { thousands: true });
   if (!parts) return { ok: false, error: 'Monto inválido' };
 
   const frac = trimZeros(parts.frac);

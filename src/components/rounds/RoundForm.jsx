@@ -237,14 +237,16 @@ export default function RoundForm({
       : [newRow(initialSide), newRow(opposite(initialSide))],
   );
   const [winner, setWinner] = useState(initial?.winner ?? '');
-  const [currency, setCurrency] = useState(initial?.currency ?? DEFAULT_CURRENCY);
+  const [chosenCurrency, setChosenCurrency] = useState(initial?.currency ?? DEFAULT_CURRENCY);
   const [rate, setRate] = useState(() => initial?.rate ?? (initial?.currency === 'CUP' ? readLastRate() : ''));
   const [submitted, setSubmitted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [apiError, setApiError] = useState(null);
 
-  const isCup = currency === 'CUP';
+  // Con algún monto en pesos la ronda es en CUP; sin ninguno, vuelve a ser la que eligió el operador
   const hasPesos = rows.some((r) => r.currency === 'CUP');
+  const currency = hasPesos ? 'CUP' : chosenCurrency;
+  const isCup = currency === 'CUP';
   const needsRate = isCup && rows.some((r) => r.currency !== 'CUP');
   const rateParsed = useMemo(() => parseRate(rate), [rate]);
   const showRateError = needsRate && !rateParsed.ok && (submitted || rate.trim() !== '');
@@ -276,13 +278,12 @@ export default function RoundForm({
   }, [rows, parsed, converted]);
 
   const touch = () => onChange?.();
-  const switchToCup = () => {
-    setCurrency('CUP');
-    // Se precarga el último cambio usado (solo ayuda: sigue siendo obligatorio y editable si hay dólares)
+  // Se precarga el último cambio usado (solo ayuda: sigue siendo obligatorio y editable si hay dólares)
+  const suggestRate = () => {
     if (!rate.trim()) setRate(readLastRate());
   };
   const updateRow = (id, patch) => {
-    if (patch.currency === 'CUP' || (patch.currency && isCup)) switchToCup();
+    if (patch.currency === 'CUP' || (patch.currency && isCup)) suggestRate();
     setRows((rs) => rs.map((r) => (r.id === id ? { ...r, ...patch } : r)));
     touch();
   };
@@ -300,8 +301,8 @@ export default function RoundForm({
 
   const chooseCurrency = (next) => {
     if (!next || next === currency) return;
-    if (next === 'CUP') switchToCup();
-    else setCurrency(next);
+    setChosenCurrency(next);
+    if (next === 'CUP') suggestRate();
     touch();
   };
 
@@ -444,9 +445,11 @@ export default function RoundForm({
         )}
       </Stack>
 
-      {hasPesos && (
+      {isCup && (
         <Typography variant="caption" role="status" sx={{ color: 'text.secondary' }}>
-          Hay montos en pesos: la ronda se liquida en CUP{needsRate ? ' y los montos en USD se convierten con el cambio' : ''}.
+          {hasPesos
+            ? `Hay montos en pesos: la ronda se liquida en CUP${needsRate ? ' y los montos en USD se convierten con el cambio' : ''}.`
+            : 'Los montos en USD se convierten a CUP con el cambio. Si alguien apostó en pesos, elige CUP en su monto.'}
         </Typography>
       )}
 

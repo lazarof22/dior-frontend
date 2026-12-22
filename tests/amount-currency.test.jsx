@@ -4,8 +4,9 @@ import userEvent from '@testing-library/user-event';
 import axiosClient from '@/api/axiosClient';
 import { settle, validateRoundBody } from '@/api/mock/mockEngine';
 import { normalizeEntry } from '@/api/normalizers';
-import { calculateRound, distributeRound } from '@/api/rounds.api';
+import { calculateRound, distributeRound, previewRoundEdit } from '@/api/rounds.api';
 import RoundForm from '@/components/rounds/RoundForm';
+import { parseAmount } from '@/utils/exchange';
 import { REGIONS } from '@/utils/regions';
 import { renderWithTheme } from './helpers';
 
@@ -96,6 +97,34 @@ describe('moneda de cada monto en el formulario', () => {
     expect(screen.getByRole('button', { name: 'USD' }).disabled).toBe(false);
   });
 
+  it('vuelve a USD al quitar los pesos si nadie eligió CUP para la ronda', async () => {
+    const { user } = setup();
+    const roundIsUsd = () => screen.getByRole('button', { name: 'USD' }).getAttribute('aria-pressed') === 'true';
+    await pickCurrency(user, 2, 'CUP');
+    expect(roundIsUsd()).toBe(false);
+    await pickCurrency(user, 2, 'USD');
+    expect(roundIsUsd()).toBe(true);
+
+    await pickCurrency(user, 2, 'CUP');
+    await user.click(screen.getByRole('button', { name: 'Quitar apostador 2' }));
+    expect(roundIsUsd()).toBe(true);
+  });
+
+  it('avisa que los montos siguen en dólares al elegir CUP para la ronda, y no vuelve sola a USD', async () => {
+    const { user } = setup();
+    await user.click(screen.getByRole('button', { name: 'CUP' }));
+    expect(screen.getByText(/Los montos en USD se convierten a CUP con el cambio/)).toBeTruthy();
+    await pickCurrency(user, 2, 'CUP');
+    await pickCurrency(user, 2, 'USD');
+    expect(screen.getByRole('button', { name: 'CUP' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('no confunde los miles escritos con punto con decimales', () => {
+    for (const text of ['5.000', '10.500', '1.250.000']) expect(parseAmount(text).ok).toBe(false);
+    expect(parseAmount('5.000').error).toBe('Para miles escribe 5000');
+    expect(['5000', '5,000', '1,250.50', '20.5', '20,5', '0.50'].map((text) => parseAmount(text).value)).toEqual([5000, 5000, 1250.5, 20.5, 20.5, 0.5]);
+  });
+
   it('al editar una ronda conserva la moneda en que se escribió cada monto', () => {
     setup({
       initial: {
@@ -120,7 +149,7 @@ describe('moneda de cada monto en la API', () => {
   ];
 
   it('envía amountCurrency y exige el cambio solo si hay dólares', async () => {
-    const post = vi.spyOn(axiosClient, 'post').mockResolvedValue({ data: {} });
+    const post = vi.spyOn(axiosClient, 'post').mockImplementation(async (_url, body) => ({ data: { entries: body.entries } }));
     await calculateRound({ region: 'CUBA', winner: 'AZUL', currency: 'CUP', exchangeRate: 400, bettors });
     expect(post.mock.calls[0][1].entries.map((e) => [e.amountBet, e.amountCurrency])).toEqual([[20, 'USD'], [5000, 'CUP']]);
 
@@ -135,6 +164,17 @@ describe('moneda de cada monto en la API', () => {
     const form = post.mock.calls[0][1];
     expect(form.has('exchangeRate')).toBe(false);
     expect(JSON.parse(form.get('entries'))[0].amountCurrency).toBe('CUP');
+  });
+
+  it('no deja seguir si el servidor es anterior y tomaría los pesos como dólares', async () => {
+    const old = (entries) => entries.map((entry) => ({ ...entry, amountCurrency: undefined }));
+    vi.spyOn(axiosClient, 'post').mockImplementation(async (url, body) => ({
+      data: url.endsWith('/preview') ? { settlement: { entries: old(body.entries) } } : { entries: old(body.entries) },
+    }));
+    const request = { region: 'CUBA', winner: 'AZUL', currency: 'CUP', exchangeRate: 400, bettors };
+    await expect(calculateRound(request)).rejects.toThrow('todavía no acepta montos en pesos');
+    await expect(previewRoundEdit('r1', request)).rejects.toThrow('todavía no acepta montos en pesos');
+    await expect(calculateRound({ ...request, bettors: [bettors[0]] })).resolves.toBeTruthy(); // solo dólares: igual que siempre
   });
 
   it('lee la moneda escrita y trata como dólares a un backend que no la informa', () => {
