@@ -19,7 +19,6 @@ import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
 import AddRounded from '@mui/icons-material/AddRounded';
-import AttachMoneyRounded from '@mui/icons-material/AttachMoneyRounded';
 import CalculateRounded from '@mui/icons-material/CalculateRounded';
 import DeleteOutlineRounded from '@mui/icons-material/DeleteOutlineRounded';
 import PersonRounded from '@mui/icons-material/PersonRounded';
@@ -28,13 +27,13 @@ import WhatsApp from '@mui/icons-material/WhatsApp';
 import SideSelector, { SideDot } from '@/components/common/SideSelector';
 import { getErrorMessage } from '@/api/axiosClient';
 import { CURRENCIES, DEFAULT_CURRENCY, MAX_ENTRIES } from '@/config/app';
-import { convertToCup, parseAmount, parseRate, readLastRate, saveLastRate } from '@/utils/exchange';
-import { formatMoney, formatRate } from '@/utils/format';
+import { amountInCup, parseAmount, parseRate, readLastRate, saveLastRate } from '@/utils/exchange';
+import { formatMoney, formatRate, formatTyped } from '@/utils/format';
 import { REGION_LIST, SIDE_KEYS } from '@/utils/regions';
 import { VIRADO_LABEL, viradoFlags } from '@/utils/virado';
 
 let rowSeq = 0;
-const newRow = (side, data = {}) => ({ id: ++rowSeq, name: '', phone: '', amount: '', side, ...data });
+const newRow = (side, data = {}) => ({ id: ++rowSeq, name: '', phone: '', amount: '', currency: DEFAULT_CURRENCY, side, ...data });
 const opposite = (side) => (side === 'AZUL' ? 'BLANCO' : 'AZUL');
 
 /**
@@ -61,10 +60,40 @@ const validateRow = (row) => {
   return errors;
 };
 
+/** Moneda en la que se escribe el monto de una fila: va dentro del propio campo, delante de la cifra. */
+function AmountCurrencySelect({ value, onChange, disabled, label }) {
+  return (
+    <InputAdornment position="start" sx={{ mr: 0.5 }}>
+      <Select
+        variant="standard"
+        disableUnderline
+        value={value}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value)}
+        SelectDisplayProps={{ 'aria-label': label }}
+        sx={{
+          fontSize: 12.5,
+          fontWeight: 800,
+          color: 'primary.main',
+          '& .MuiSelect-select': { py: 0.25, '&:focus': { backgroundColor: 'transparent' } },
+          '& .MuiSelect-select:focus-visible': { borderRadius: '6px', backgroundColor: 'action.focus' },
+          '& .MuiSelect-icon': { fontSize: 18 },
+        }}
+      >
+        {CURRENCIES.map((code) => (
+          <MenuItem key={code} value={code}>
+            {code}
+          </MenuItem>
+        ))}
+      </Select>
+    </InputAdornment>
+  );
+}
+
 /**
- * Una fila del formulario dinámico: Nombre · Teléfono WhatsApp · Monto (USD) · Lado apostado.
- * El monto se escribe SIEMPRE en dólares; con CUP, debajo aparece la conversión (≈ 25,010.00 CUP) como
- * simple ayuda visual: la cifra oficial la calcula el backend.
+ * Una fila del formulario dinámico: Nombre · Teléfono WhatsApp · Monto (con su moneda) · Lado apostado.
+ * En una ronda en CUP, debajo de un monto en dólares aparece la conversión (≈ 25,010.00 CUP) como simple
+ * ayuda visual: la cifra oficial la calcula el backend.
  * Si el mismo teléfono apuesta a los dos lados, la fila lleva la etiqueta "Se vira (Ambos bandos)".
  */
 function BettorRow({ index, row, region, cup, virado, errors, showErrors, canRemove, disabled, onChange, onRemove }) {
@@ -141,7 +170,7 @@ function BettorRow({ index, row, region, cup, virado, errors, showErrors, canRem
       />
 
       <TextField
-        label="Monto (USD)"
+        label="Monto"
         size="small"
         value={row.amount}
         disabled={disabled}
@@ -151,9 +180,12 @@ function BettorRow({ index, row, region, cup, virado, errors, showErrors, canRem
         slotProps={{
           input: {
             startAdornment: (
-              <InputAdornment position="start">
-                <AttachMoneyRounded fontSize="small" />
-              </InputAdornment>
+              <AmountCurrencySelect
+                value={row.currency}
+                disabled={disabled}
+                label={`Moneda del monto del apostador ${index + 1}`}
+                onChange={(currency) => onChange({ currency })}
+              />
             ),
           },
           htmlInput: { inputMode: 'decimal', maxLength: 12, autoComplete: 'off' },
@@ -191,8 +223,9 @@ function BettorRow({ index, row, region, cup, virado, errors, showErrors, canRem
  * ganador y el botón que lanza el cálculo. Es el ÚNICO editor: lo usan "Crear apuesta" (calculate) y
  * "Editar ronda" (edit/preview), que solo cambian `initial`, el texto del botón y `onSubmit`.
  *
- *  - Los montos se escriben en dólares. Con CUP el cambio (CUP por 1 USD) es obligatorio; la conversión
- *    que se muestra es solo ayuda visual (el backend es quien convierte).
+ *  - La ronda se liquida en una sola moneda, pero cada monto lleva la suya. Escribir un monto en pesos pasa
+ *    la ronda a CUP (y no deja volver a USD mientras haya pesos: cambiarían de valor). El cambio (CUP por
+ *    1 USD) se pide solo si queda algún monto en dólares; la conversión que se muestra es ayuda visual.
  *  - `onSubmit(request)` recibe { region, winner, currency, exchangeRate?, bettors } ya validado y puede
  *    lanzar un error: el formulario lo muestra con `describeError`.
  *  - `onChange()` avisa que el formulario cambió → los resultados anteriores quedan obsoletos.
@@ -205,7 +238,7 @@ export default function RoundForm({
   initialSide = 'AZUL',
   disabled = false,
   title = 'Apostadores del grupo de WhatsApp',
-  subtitle = 'Agrega una fila por cada participante: nombre, WhatsApp, monto en dólares y lado apostado.',
+  subtitle = 'Agrega una fila por cada participante: nombre, WhatsApp, monto (en USD o CUP) y lado apostado.',
   submitLabel = 'Realizar Cálculos',
   submitIcon = <CalculateRounded />,
   describeError,
@@ -225,39 +258,53 @@ export default function RoundForm({
   const [apiError, setApiError] = useState(null);
 
   const isCup = currency === 'CUP';
+  const hasPesos = rows.some((r) => r.currency === 'CUP');
+  const needsRate = isCup && rows.some((r) => r.currency !== 'CUP');
   const rateParsed = useMemo(() => parseRate(rate), [rate]);
-  const showRateError = isCup && !rateParsed.ok && (submitted || rate.trim() !== '');
+  const showRateError = needsRate && !rateParsed.ok && (submitted || rate.trim() !== '');
 
   const rowErrors = useMemo(() => Object.fromEntries(rows.map((r) => [r.id, validateRow(r)])), [rows]);
   // Filas cuyo teléfono apuesta a los dos lados → "Se vira (Ambos bandos)"
   const virados = useMemo(() => viradoFlags(rows), [rows]);
-  // Lo escrito (USD) y, con cambio válido, su conversión a CUP fila por fila (así suma el backend)
+  // Lo escrito y, en una ronda en CUP, su monto real en pesos fila por fila (así suma el backend)
   const parsed = useMemo(() => rows.map((r) => parseAmount(r.amount)), [rows]);
   const converted = useMemo(
-    () => (isCup ? parsed.map((amount) => convertToCup(amount, rateParsed)) : parsed.map(() => null)),
-    [parsed, rateParsed, isCup],
+    () => (isCup ? parsed.map((amount, i) => amountInCup(amount, rows[i].currency, rateParsed)) : parsed.map(() => null)),
+    [rows, parsed, rateParsed, isCup],
   );
 
   const totals = useMemo(() => {
-    const t = { allCents: 0, cupCents: 0, AZUL: 0, BLANCO: 0, countAZUL: 0, countBLANCO: 0 };
+    // Lo escrito se suma por moneda (en centavos): dólares y pesos nunca se mezclan sin convertir
+    const cents = { all: { USD: 0, CUP: 0 }, AZUL: { USD: 0, CUP: 0 }, BLANCO: { USD: 0, CUP: 0 } };
+    const count = { AZUL: 0, BLANCO: 0 };
+    let cupCents = 0;
     rows.forEach((r, i) => {
-      const cents = parsed[i].ok ? parsed[i].cents : 0;
-      t.allCents += cents;
-      t[r.side] += cents;
-      t[`count${r.side}`] += 1;
-      if (converted[i] != null) t.cupCents += Math.round(converted[i] * 100);
+      const typed = parsed[i].ok ? parsed[i].cents : 0;
+      cents.all[r.currency] += typed;
+      cents[r.side][r.currency] += typed;
+      count[r.side] += 1;
+      if (converted[i] != null) cupCents += Math.round(converted[i] * 100);
     });
-    return t;
+    const text = ({ USD, CUP }) => formatTyped({ USD: USD / 100, CUP: CUP / 100 });
+    return { count, cup: cupCents / 100, all: text(cents.all), AZUL: text(cents.AZUL), BLANCO: text(cents.BLANCO) };
   }, [rows, parsed, converted]);
-  const cupReady = isCup && rateParsed.ok;
 
   const touch = () => onChange?.();
+  const switchToCup = () => {
+    setCurrency('CUP');
+    // Se precarga el último cambio usado (solo ayuda: sigue siendo obligatorio y editable si hay dólares)
+    if (!rate.trim()) setRate(readLastRate());
+  };
   const updateRow = (id, patch) => {
+    if (patch.currency === 'CUP' || (patch.currency && isCup)) switchToCup();
     setRows((rs) => rs.map((r) => (r.id === id ? { ...r, ...patch } : r)));
     touch();
   };
   const addRow = () => {
-    setRows((rs) => [...rs, newRow(opposite(rs[rs.length - 1]?.side ?? 'AZUL'))]);
+    setRows((rs) => {
+      const last = rs[rs.length - 1];
+      return [...rs, newRow(opposite(last?.side ?? 'AZUL'), last ? { currency: last.currency } : {})];
+    });
     touch();
   };
   const removeRow = (id) => {
@@ -267,31 +314,31 @@ export default function RoundForm({
 
   const chooseCurrency = (next) => {
     if (!next || next === currency) return;
-    setCurrency(next);
-    // Al pasar a CUP se precarga el último cambio usado (solo ayuda: sigue siendo obligatorio y editable)
-    if (next === 'CUP' && !rate.trim()) setRate(readLastRate());
+    if (next === 'CUP') switchToCup();
+    else setCurrency(next);
     touch();
   };
 
-  const emptySide = SIDE_KEYS.find((side) => totals[`count${side}`] === 0);
+  const emptySide = SIDE_KEYS.find((side) => totals.count[side] === 0);
 
   const handleSubmit = async () => {
     setSubmitted(true);
     setApiError(null);
     const hasRowErrors = Object.values(rowErrors).some((e) => Object.keys(e).length > 0);
-    if (hasRowErrors || !winner || (isCup && !rateParsed.ok)) return;
+    if (hasRowErrors || !winner || (needsRate && !rateParsed.ok)) return;
 
     const request = {
       region: region.code,
       winner,
       currency,
-      // El cambio solo viaja con CUP: con USD el backend lo rechaza
-      ...(isCup ? { exchangeRate: rateParsed.value } : {}),
+      // El cambio solo viaja si hay dólares que convertir a CUP: con USD el backend lo rechaza
+      ...(needsRate ? { exchangeRate: rateParsed.value } : {}),
       bettors: rows.map((r, i) => ({
         name: r.name.trim(),
         // Tal como lo tipeó el operador: el backend normaliza y guarda el original.
         phone: r.phone.trim(),
-        amount: parsed[i].value, // dólares, tal como se escribió
+        amount: parsed[i].value, // tal como se escribió, en `currency`
+        currency: r.currency,
         side: r.side,
       })),
     };
@@ -299,7 +346,7 @@ export default function RoundForm({
     setLoading(true);
     try {
       await onSubmit(request);
-      if (isCup) saveLastRate(rateParsed.text);
+      if (needsRate) saveLastRate(rateParsed.text);
     } catch (error) {
       setApiError((describeError ?? ((e) => getErrorMessage(e, 'No se pudo calcular la ronda.')))(error));
     } finally {
@@ -366,14 +413,15 @@ export default function RoundForm({
             aria-label="Moneda de la apuesta"
           >
             {CURRENCIES.map((code) => (
-              <ToggleButton key={code} value={code} sx={{ px: 2.25, py: 0.75 }}>
+              // Con montos en pesos la ronda no puede volver a USD: esos montos cambiarían de valor
+              <ToggleButton key={code} value={code} disabled={busy || (code === 'USD' && hasPesos)} sx={{ px: 2.25, py: 0.75 }}>
                 {code}
               </ToggleButton>
             ))}
           </ToggleButtonGroup>
         </Stack>
 
-        {isCup && (
+        {needsRate && (
           <TextField
             label="Cambio (CUP por 1 USD)"
             size="small"
@@ -410,6 +458,12 @@ export default function RoundForm({
         )}
       </Stack>
 
+      {hasPesos && (
+        <Typography variant="caption" role="status" sx={{ color: 'text.secondary' }}>
+          Hay montos en pesos: la ronda se liquida en CUP{needsRate ? ' y los montos en USD se convierten con el cambio' : ''}.
+        </Typography>
+      )}
+
       <Stack spacing={1.5}>
         {rows.map((row, index) => (
           <BettorRow
@@ -417,7 +471,7 @@ export default function RoundForm({
             index={index}
             row={row}
             region={region}
-            cup={converted[index]}
+            cup={row.currency === 'CUP' ? null : converted[index]}
             virado={virados[index]}
             errors={rowErrors[row.id]}
             showErrors={submitted}
@@ -441,10 +495,10 @@ export default function RoundForm({
         </Button>
       </Box>
 
-      {/* Totales en vivo (en dólares; con CUP y cambio válido, también su conversión) */}
+      {/* Totales en vivo de lo escrito; si hay dólares que convertir y el cambio es válido, también el total en CUP */}
       <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
         <Chip
-          label={`Total apostado: ${formatMoney(totals.allCents / 100)}${cupReady ? ` ≈ ${formatMoney(totals.cupCents / 100, 'CUP')}` : ''}`}
+          label={`Total apostado: ${totals.all}${needsRate && rateParsed.ok ? ` ≈ ${formatMoney(totals.cup, 'CUP')}` : ''}`}
           sx={{ fontWeight: 700 }}
         />
         {SIDE_KEYS.map((side) => (
@@ -452,7 +506,7 @@ export default function RoundForm({
             key={side}
             variant="outlined"
             icon={<SideDot side={side} size={9} />}
-            label={`${region.sideLabels[side]}: ${formatMoney(totals[side] / 100)} · ${totals[`count${side}`]}`}
+            label={`${region.sideLabels[side]}: ${totals[side]} · ${totals.count[side]}`}
           />
         ))}
       </Stack>

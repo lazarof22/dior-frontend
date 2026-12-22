@@ -14,8 +14,9 @@ import { round2, toNumber } from '@/utils/format';
  * del backend (`winnerColor`, `entries[].bettorName`, `amountBet`…) y lo que vuelve se normaliza (ver
  * `normalizers.js`) a lo que consumen los componentes.
  *
- * Moneda: el operador escribe los montos en DÓLARES. Con CUP escribe además `exchangeRate` (CUP por
- * 1 USD) y el backend convierte; el frontend no multiplica nada. Con USD no se envía `exchangeRate`.
+ * Moneda: cada monto viaja con la moneda en que se escribió (`amountCurrency`). En una ronda en CUP con
+ * algún monto en dólares hace falta `exchangeRate` (CUP por 1 USD) y el backend convierte; el frontend no
+ * multiplica nada. Con USD, o con todos los montos en pesos, no se envía `exchangeRate`.
  */
 
 /** Clave de idempotencia (UUID v4). `crypto.randomUUID` solo existe en contextos seguros (https/localhost). */
@@ -32,14 +33,15 @@ export function newIdempotencyKey() {
 
 /**
  * Cuerpo común de `calculate`, de `edit/preview` y de `PUT`, y base de `distribute`.
- * `request` = { region, winner, currency, exchangeRate, bettors: [{ name, phone, side, amount }] } con
- * `amount` en dólares (tal como lo escribió el operador) y `exchangeRate` numérico (solo CUP).
+ * `request` = { region, winner, currency, exchangeRate, bettors: [{ name, phone, side, amount, currency }] }
+ * con `amount` tal como lo escribió el operador, `currency` la moneda de ese monto (USD si falta) y
+ * `exchangeRate` numérico (solo CUP con algún monto en dólares).
  */
 function toRoundBody({ region, winner, bettors, currency, exchangeRate }) {
   const code = toCurrency(currency);
   const body = { region: upper(region), currency: code };
 
-  if (code === 'CUP') {
+  if (code === 'CUP' && (bettors ?? []).some((bettor) => toCurrency(bettor?.currency) === 'USD')) {
     const rate = Number(exchangeRate);
     if (!(rate > 0)) throw new Error('Falta el tipo de cambio (CUP por 1 USD).');
     body.exchangeRate = rate;
@@ -51,6 +53,7 @@ function toRoundBody({ region, winner, bettors, currency, exchangeRate }) {
     phone: String(bettor?.phone ?? '').trim(),
     selectedColor: upper(bettor?.side),
     amountBet: round2(toNumber(bettor?.amount)),
+    amountCurrency: toCurrency(bettor?.currency),
   }));
   return body;
 }
@@ -84,7 +87,7 @@ export async function calculateRound(request) {
 
 /**
  * POST /api/rounds/distribute  (multipart/form-data)
- * Campos: photo (JPG/PNG/WEBP ≤ 10 MB), region, currency, exchangeRate (solo CUP, texto), winnerColor,
+ * Campos: photo (JPG/PNG/WEBP ≤ 10 MB), region, currency, exchangeRate (solo CUP con montos en USD, texto), winnerColor,
  * entries (JSON en texto). La cabecera `Idempotency-Key` es obligatoria: el que llama genera UNA clave
  * por intento de distribución y la reutiliza si reintenta lo mismo (así el backend no duplica la ronda).
  * → { replayed, queued, bank, round }
@@ -97,7 +100,7 @@ export async function distributeRound({ photo, idempotencyKey, ...request }) {
   if (photo) form.append('photo', photo);
   form.append('region', body.region);
   form.append('currency', body.currency);
-  if (body.currency === 'CUP') form.append('exchangeRate', String(body.exchangeRate));
+  if (body.exchangeRate != null) form.append('exchangeRate', String(body.exchangeRate));
   form.append('winnerColor', body.winnerColor);
   form.append('entries', JSON.stringify(body.entries));
 

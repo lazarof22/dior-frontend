@@ -57,8 +57,8 @@ export function whatsappSummary(operations) {
 }
 
 /**
- * Jugadas de una ronda guardada (historial): nombre, teléfono, lado, lo que escribió el operador (USD) y el
- * monto real en la moneda de la ronda, resultado (GANÓ / PERDIÓ), formato del mensaje (Ganó / Perdió /
+ * Jugadas de una ronda guardada (historial): nombre, teléfono, lado, el monto real en la moneda de la ronda y,
+ * si se convirtió, los dólares que escribió el operador, resultado (GANÓ / PERDIÓ), formato del mensaje (Ganó / Perdió /
  * Se viró) y el estado del WhatsApp (Pendiente / Enviado / Falló / Sin WhatsApp) con su error si lo hubo.
  */
 export default function RoundEntries({ round, region }) {
@@ -116,12 +116,12 @@ export default function RoundEntries({ round, region }) {
                 </Typography>
               </Box>
 
-              {/* Cuánto: lo escrito (USD) y el monto real en la moneda de la ronda */}
+              {/* Cuánto: el monto real y, si se convirtió, los dólares escritos */}
               <Box sx={{ minWidth: 0 }}>
                 <Typography data-testid="entry-amount" sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
                   {formatMoney(op.amount, currency)}
                 </Typography>
-                {isCup && (
+                {isCup && op.rawCurrency !== 'CUP' && (
                   <Typography data-testid="entry-raw" variant="caption" sx={{ display: 'block', color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>
                     escribió {formatMoney(op.rawAmount)}
                   </Typography>

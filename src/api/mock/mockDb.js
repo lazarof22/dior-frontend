@@ -31,6 +31,7 @@ const iso = (ms) => new Date(ms).toISOString();
 // [id, región, hace cuánto, moneda, cambio, ganador, apostadores, ...opciones]
 //   voided[:motivo] · edited · switch (un teléfono apuesta a los dos colores) · badphone (sin WhatsApp)
 //   lopsided (paga más de lo que recauda) · big (la ronda más grande en CUP) · pending (WhatsApp aún en cola)
+//   mixed (la mitad de los montos se escribió en pesos)
 const SEED_TABLE = [
   ['R-1059', 'RD', 3 * HOUR, 'USD', null, 'BLANCO', 7, 'pending'],
   ['R-1058', 'CUBA', 1.5 * HOUR, 'CUP', 1000, 'AZUL', 8, 'pending', 'switch'],
@@ -39,7 +40,7 @@ const SEED_TABLE = [
   ['R-1055', 'CUBA', 2 * DAY, 'USD', null, 'AZUL', 5, 'edited'],
   ['R-1054', 'RD', 2 * DAY + 4 * HOUR, 'USD', null, 'BLANCO', 3, 'voided:Apuesta cargada dos veces'],
   ['R-1053', 'CUBA', 2 * DAY + 8 * HOUR, 'CUP', 1000, 'AZUL', 4, 'lopsided'],
-  ['R-1052', 'RD', 3 * DAY, 'CUP', 1100, 'BLANCO', 5],
+  ['R-1052', 'RD', 3 * DAY, 'CUP', 1100, 'BLANCO', 5, 'mixed'],
   ['R-1051', 'CUBA', 3 * DAY + 6 * HOUR, 'CUP', 1250.5, 'BLANCO', 9, 'big'],
   ['R-1050', 'RD', 4 * DAY, 'USD', null, 'AZUL', 5],
   ['R-1049', 'CUBA', 4 * DAY + 3 * HOUR, 'USD', null, 'BLANCO', 2, 'voided'],
@@ -69,7 +70,7 @@ const NAMES = [
   'Olga', 'Pablo', 'Quique', 'Rosa', 'Sergio', 'Teresa', 'Ulises', 'Vilma', 'Yoel', 'Zaida', 'Ariel', 'Bárbara', 'César', 'Dayana',
 ];
 const USD_AMOUNTS = [20, 25, 40, 50, 60, 75, 100, 150, 200];
-const CUP_AMOUNTS = [5, 10, 15, 20, 25, 30, 40, 50]; // en dólares: el cambio los convierte a CUP
+const CUP_AMOUNTS = [5, 10, 15, 20, 25, 30, 40, 50]; // en dólares: el cambio los convierte a CUP (salvo en `mixed`)
 
 /** Generador pseudoaleatorio con semilla (mulberry32): los datos de ejemplo son siempre los mismos. */
 function mulberry32(seed) {
@@ -127,7 +128,16 @@ function buildSeed([id, region, ago, currency, rate, winner, count, ...flags], i
     currency,
     exchangeRate: rate,
     winnerColor: winner,
-    entries: bets.map((bet) => ({ bettorName: bet.name, phone: bet.phone, selectedColor: bet.side, amountBet: bet.amount })),
+    entries: bets.map((bet, i) => {
+      const inPesos = has('mixed') && i % 2 === 1;
+      return {
+        bettorName: bet.name,
+        phone: bet.phone,
+        selectedColor: bet.side,
+        amountBet: inPesos ? round2(bet.amount * rate) : bet.amount,
+        amountCurrency: inPesos ? 'CUP' : 'USD',
+      };
+    }),
   });
 
   const createdAt = bootTime - ago;

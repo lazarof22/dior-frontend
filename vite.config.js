@@ -22,6 +22,13 @@ export default defineConfig(({ mode }) => {
     },
     server: { port: 5173, open: true },
     preview: { port: 4173 },
+    // npm test: siempre contra el contrato real, sin depender de los archivos de entorno
+    test: {
+      environment: 'jsdom',
+      setupFiles: './tests/setup.js',
+      include: ['tests/**/*.test.{js,jsx}'],
+      env: { VITE_USE_MOCK: 'false', VITE_API_URL: 'http://localhost:3000' },
+    },
     build: {
       rolldownOptions: {
         output: {

@@ -21,9 +21,10 @@ export const BANK_LABEL = 'BANCO ACUMULADO (5%)';
 export const BANK_POLL_MS = 30_000; // refresco automático del contador en vivo
 
 /**
- * Monedas de una ronda. El operador SIEMPRE escribe los montos en dólares (USD): con CUP también
- * escribe el tipo de cambio y es el backend quien convierte (monto real = monto × cambio, al centavo).
- * El frontend no multiplica nada: solo muestra la conversión como ayuda visual.
+ * Monedas. La ronda se liquida en UNA moneda, pero en una ronda en CUP cada monto se puede escribir en
+ * dólares (el backend lo convierte: monto × cambio, al centavo) o directamente en pesos (queda igual).
+ * El tipo de cambio solo hace falta si hay algún monto en dólares. El frontend no convierte nada: solo
+ * muestra la conversión como ayuda visual.
  */
 export const CURRENCIES = ['USD', 'CUP'];
 export const DEFAULT_CURRENCY = 'USD';

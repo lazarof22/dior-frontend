@@ -44,15 +44,18 @@ export function validateRoundBody(body) {
   if (!CURRENCIES.includes(currency)) throw validationError('currency inválida (esperado USD o CUP).');
 
   const hasRate = body?.exchangeRate !== undefined && body.exchangeRate !== null && body.exchangeRate !== '';
+  const amountCurrencyOf = (entry) => (entry?.amountCurrency == null ? DEFAULT_CURRENCY : upper(entry.amountCurrency));
+  // El cambio solo sobra cuando todos los montos se escribieron en pesos
+  const allInCup = Array.isArray(body?.entries) && body.entries.length > 0 && body.entries.every((entry) => amountCurrencyOf(entry) === 'CUP');
   let exchangeRate = null;
-  if (currency === 'CUP') {
+  if (currency === 'CUP' && (hasRate || !allInCup)) {
     if (!hasRate) throw validationError('exchangeRate es obligatorio para currency CUP');
     exchangeRate = Number(body.exchangeRate);
     if (!Number.isFinite(exchangeRate)) throw validationError('exchangeRate debe ser un número.');
     if (!(exchangeRate > 0)) throw validationError('exchangeRate debe ser mayor que 0.');
     if (exchangeRate > EXCHANGE_RATE.max) throw validationError(`exchangeRate no puede superar ${EXCHANGE_RATE.max.toLocaleString('en-US')}.`);
     if (!decimalsOk(exchangeRate, EXCHANGE_RATE.decimals)) throw validationError(`exchangeRate admite como máximo ${EXCHANGE_RATE.decimals} decimales.`);
-  } else if (hasRate) {
+  } else if (currency !== 'CUP' && hasRate) {
     throw validationError('exchangeRate solo se permite con currency CUP.');
   }
 
@@ -71,6 +74,9 @@ export function validateRoundBody(body) {
       throw validationError(`${at}.phone debe tener al menos ${MIN_PHONE_DIGITS} dígitos.`);
     }
     if (!SIDES.includes(upper(entry?.selectedColor))) throw validationError(`${at}.selectedColor inválido (esperado AZUL o BLANCO).`);
+    const amountCurrency = amountCurrencyOf(entry);
+    if (!CURRENCIES.includes(amountCurrency)) throw validationError(`${at}.amountCurrency inválida: ${entry.amountCurrency} (esperado CUP o USD)`);
+    if (amountCurrency === 'CUP' && currency !== 'CUP') throw validationError(`${at}.amountCurrency CUP solo se permite con currency CUP`);
     const amount = Number(entry?.amountBet);
     if (!Number.isFinite(amount) || !(amount > 0) || !decimalsOk(amount, 2)) {
       throw validationError(`${at}.amountBet debe ser un número mayor que 0 con hasta 2 decimales.`);
@@ -87,6 +93,7 @@ export function validateRoundBody(body) {
       phone: String(entry.phone).trim(),
       selectedColor: upper(entry.selectedColor),
       amountBet: Number(entry.amountBet),
+      amountCurrency: amountCurrencyOf(entry),
     })),
   };
 }
@@ -122,7 +129,7 @@ function convertCents(typedCents, rate) {
 
 /**
  * Liquida una ronda (cuerpo ya validado) con la regla del banco:
- *   monto real = lo escrito (USD) · con CUP, round(escrito × cambio) al centavo
+ *   monto real = lo escrito · en una ronda en CUP, lo escrito en USD se convierte: round(escrito × cambio) al centavo
  *   ganador:  ganancia neta = monto real − 5 %   ·   el 5 % va al banco   ·   cobra monto real + ganancia neta
  *   perdedor: pierde el monto real
  *   solvencyWarning = la ronda paga más de lo que recauda
@@ -146,7 +153,7 @@ export function settle({ region, currency, exchangeRate, winnerColor, entries })
   const rows = resolved.map((item) => {
     const { entry } = item;
     const typedCents = Math.round(entry.amountBet * 100);
-    const cents = currency === 'CUP' ? convertCents(typedCents, exchangeRate) : typedCents;
+    const cents = currency === 'CUP' && entry.amountCurrency !== 'CUP' ? convertCents(typedCents, exchangeRate) : typedCents;
     const won = entry.selectedColor === winnerColor;
     const bankCut = won ? Math.floor((cents * BANK_PERCENT + 50) / 100) : 0; // 5 % redondeado al centavo (half up)
     const net = won ? cents - bankCut : 0;
@@ -163,6 +170,7 @@ export function settle({ region, currency, exchangeRate, winnerColor, entries })
       sendable: item.sendable,
       selectedColor: entry.selectedColor,
       rawAmount: typedCents / 100,
+      amountCurrency: entry.amountCurrency ?? DEFAULT_CURRENCY,
       amountBet: cents / 100,
       status: won ? 'WON' : 'LOST',
       netProfit: net / 100,
@@ -184,7 +192,7 @@ export function settle({ region, currency, exchangeRate, winnerColor, entries })
     netMargin: (totalMoved - totalPaid) / 100,
     solvencyWarning: totalPaid > totalMoved,
   };
-  if (currency === 'CUP') settlement.exchangeRate = exchangeRate;
+  if (currency === 'CUP' && exchangeRate != null) settlement.exchangeRate = exchangeRate;
   return settlement;
 }
 
@@ -219,13 +227,19 @@ export function messagesByPhone(round) {
 function resendReasons(before, after, previous, next) {
   const reasons = [];
   if (before.currency !== after.currency) reasons.push('currency_changed');
-  else if (after.currency === 'CUP' && Number(before.exchangeRate) !== Number(after.exchangeRate)) reasons.push('exchange_rate_changed');
+  else if (
+    after.currency === 'CUP' &&
+    Number(before.exchangeRate) !== Number(after.exchangeRate) &&
+    next.ops.some((op) => op.rawCurrency !== 'CUP') // a quien apostó en pesos el cambio no lo afecta
+  ) {
+    reasons.push('exchange_rate_changed');
+  }
   if (before.winnerColor !== after.winnerColor) reasons.push('winner_color_changed');
   if (!previous.combined && next.combined) reasons.push('becomes_combined');
   if (previous.combined && !next.combined) reasons.push('stops_being_combined');
 
   const colors = (group) => group.ops.map((op) => op.side).sort().join(',');
-  const typed = (group) => group.ops.map((op) => `${op.side}:${op.rawAmount}`).sort().join('|');
+  const typed = (group) => group.ops.map((op) => `${op.side}:${op.rawAmount}:${op.rawCurrency}`).sort().join('|');
   if (typed(previous) !== typed(next)) reasons.push(colors(previous) === colors(next) ? 'amounts_changed' : 'entries_changed');
 
   return reasons.length ? reasons : ['text_changed'];

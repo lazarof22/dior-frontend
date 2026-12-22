@@ -3,8 +3,9 @@ import { AMOUNT_DECIMALS, EXCHANGE_RATE, STORAGE_KEYS } from '@/config/app';
 /**
  * Montos y tipo de cambio escritos a mano.
  *
- * El operador escribe SIEMPRE dólares. Con CUP escribe además el cambio (CUP por 1 USD) y el backend
- * convierte: monto real = redondeo al centavo de (monto × cambio). Este módulo solo valida lo que se
+ * Cada monto se escribe en dólares o en pesos. En una ronda en CUP, los dólares llevan además el cambio
+ * (CUP por 1 USD) y el backend convierte: monto real = redondeo al centavo de (monto × cambio); los pesos
+ * quedan como se escribieron. Este módulo solo valida lo que se
  * escribe y calcula la misma conversión como ayuda visual (≈ 25,010.00 CUP); la cifra oficial es la
  * que devuelve `calculate`. Se trabaja con enteros (centavos y cambio × 10⁴) para no arrastrar
  * errores de coma flotante.
@@ -53,7 +54,7 @@ export function parseRate(text) {
 }
 
 /**
- * Monto en dólares: hasta 2 decimales, mayor que 0. Acepta "20", "20.5", "20,5" y "1,250.50".
+ * Monto (dólares o pesos): hasta 2 decimales, mayor que 0. Acepta "20", "20.5", "20,5" y "1,250.50".
  * → { ok: true, value, cents } o { ok: false, error }.
  */
 export function parseAmount(text) {
@@ -80,6 +81,15 @@ export function convertToCup(amount, rate) {
   const scale = 10n ** BigInt(EXCHANGE_RATE.decimals);
   const cents = (BigInt(amount.cents) * rate.scaled + scale / 2n) / scale;
   return Number(cents) / 100;
+}
+
+/**
+ * Monto real en CUP de lo que se escribió en `currency`: los pesos quedan igual y los dólares se convierten.
+ * Devuelve null si falta el monto o, para dólares, el cambio.
+ */
+export function amountInCup(amount, currency, rate) {
+  if (currency !== 'CUP') return convertToCup(amount, rate);
+  return amount?.ok ? amount.value : null;
 }
 
 /** Último cambio usado: solo sirve para precargar el campo (nunca se asume uno por defecto). */

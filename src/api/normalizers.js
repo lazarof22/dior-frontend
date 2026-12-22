@@ -6,8 +6,8 @@ import { round2, toNumber } from '@/utils/format';
  * Es el único sitio que conoce los nombres de campo del backend (`bettorName`, `selectedColor`,
  * `amountBet`…); también lo usa el modo demo para armar sus propias respuestas.
  *
- * Importes: `rawAmount` es lo que el operador escribió (en dólares) y `amountBet` el monto real en la
- * moneda de la ronda (el backend ya lo convirtió con el tipo de cambio). Todos los totales
+ * Importes: `rawAmount` es lo que el operador escribió, en la moneda `rawCurrency` (`amountCurrency` en el
+ * backend), y `amountBet` el monto real en la moneda de la ronda (ya convertido si hacía falta). Los totales
  * (`totalMoved`, `netProfit`, `bankCut`, `payout`, `bankProfit`…) están en la moneda de la ronda.
  */
 
@@ -33,6 +33,7 @@ export function normalizeEntry(entry, index = 0) {
     sendable: entry?.sendable !== false && whatsappError !== 'invalid_phone',
     side: upper(entry?.selectedColor),
     rawAmount: entry?.rawAmount != null ? money(entry.rawAmount) : amount,
+    rawCurrency: toCurrency(entry?.amountCurrency), // moneda en la que se escribió `rawAmount`
     amount,
     won,
     status: won ? 'WON' : 'LOST',

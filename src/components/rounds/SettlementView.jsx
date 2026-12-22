@@ -196,7 +196,7 @@ export default function SettlementView({ settlement, region, title, subtitle, he
                 <Typography data-testid="op-amount" sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
                   {money(op.amount)}
                 </Typography>
-                {isCup && (
+                {isCup && op.rawCurrency !== 'CUP' && (
                   <Typography data-testid="op-typed" variant="caption" sx={{ color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>
                     (escribió {formatMoney(op.rawAmount)})
                   </Typography>

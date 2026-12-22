@@ -22,18 +22,25 @@ import { getErrorCode, getErrorMessage, getErrorStatus } from '@/api/axiosClient
 import { useBank } from '@/context/BankContext';
 import { useNotifications } from '@/context/NotificationsContext';
 import { clearStashedRound, readStashedRound, stashRound } from '@/utils/editRoundStore';
+import { DEFAULT_CURRENCY } from '@/config/app';
 import { formatDateTime, plural, shortId } from '@/utils/format';
 import { DEFAULT_REGION, REGIONS } from '@/utils/regions';
 
 const STALE_MESSAGE = 'La ronda cambió mientras la editabas: recargá la ronda para ver la última versión y volvé a aplicar tus cambios.';
 const VOIDED_MESSAGE = 'La ronda ya está anulada.';
 
-/** Valores iniciales del editor a partir de la ronda: lo que escribió el operador (USD), no el monto convertido. */
+/** Valores iniciales del editor a partir de la ronda: lo que escribió el operador y en qué moneda, no el monto convertido. */
 const toInitial = (round) => ({
   currency: round.currency,
   rate: round.currency === 'CUP' && round.exchangeRate ? String(round.exchangeRate) : '',
   winner: round.winner,
-  rows: round.operations.map((op) => ({ name: op.name, phone: op.phone, amount: String(op.rawAmount), side: op.side })),
+  rows: round.operations.map((op) => ({
+    name: op.name,
+    phone: op.phone,
+    amount: String(op.rawAmount),
+    currency: op.rawCurrency ?? DEFAULT_CURRENCY,
+    side: op.side,
+  })),
 });
 
 /**

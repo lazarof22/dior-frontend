@@ -18,6 +18,14 @@ export const formatMoney = (value, currency = 'USD') => {
 export const formatSigned = (value, sign, currency = 'USD') =>
   `${sign}${formatMoney(Math.abs(Number(value) || 0), currency)}`;
 
+/** Suma de montos escritos en las dos monedas, sin mezclarlas: { USD: 20, CUP: 5000 } → "$20.00 + 5,000.00 CUP" */
+export const formatTyped = ({ USD = 0, CUP = 0 }) => {
+  const parts = [];
+  if (USD || !CUP) parts.push(formatMoney(USD));
+  if (CUP) parts.push(formatMoney(CUP, 'CUP'));
+  return parts.join(' + ');
+};
+
 /** Tipo de cambio (CUP por 1 USD) con hasta 4 decimales: 1250.5 → "1,250.5" */
 export const formatRate = (value) => rate.format(Number(value) || 0);
 
