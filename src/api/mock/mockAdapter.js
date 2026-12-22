@@ -13,6 +13,7 @@ import {
   settlePending,
   summarizeBank,
 } from './mockDb';
+import * as whatsapp from './mockWhatsapp';
 import { ApiError, countMessages, diffMessages, settle, validateRoundBody, validationError } from './mockEngine';
 import { CURRENCIES, MAX_PHOTO_MB, PHOTO_TYPES, REASON_MAX } from '@/config/app';
 import { round2 } from '@/utils/format';
@@ -32,9 +33,11 @@ import { buildMessages, phoneKey } from '@/utils/whatsappMessages';
  *   DELETE /api/rounds/:id                 → anulación lógica con motivo opcional
  *   POST   /api/rounds/:id/edit/preview    → qué cambiaría (banco antes/después, mensajes a reenviar)
  *   PUT    /api/rounds/:id                 → editar con expectedRevision (409 REVISION_MISMATCH / ROUND_VOIDED)
+ *   POST   /api/rounds/:id/resend          → reencola los mensajes fallidos
+ *   PATCH  /api/rounds/:id/entries/:entryId/phone → corrige el teléfono de una jugada que no se envió
+ *   GET    /api/whatsapp/status · /outbox   POST /api/whatsapp/reconnect · /unlink
  *
- * Errores con la forma del backend: `{ error: { code, message } }`. No implementa los endpoints opcionales
- * `POST /api/rounds/:id/resend` ni `PATCH /api/rounds/:roundId/entries/:entryId/phone`.
+ * Errores con la forma del backend: `{ error: { code, message } }`.
  */
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -278,6 +281,84 @@ function editRound(config, id) {
   return [200, { round: presentRound(updated), bank: summarizeBank(), queued, messages: diff }];
 }
 
+/* ───────────────────────── WhatsApp ───────────────────────── */
+
+/** Ronda vigente con sus pendientes al día, para reenviar o corregir un teléfono. */
+function activeRound(id) {
+  const round = getRound(id);
+  if (!round) throw notFound();
+  if (round.voidedAt) throw roundVoided();
+  return settlePending(round);
+}
+
+const queuedNow = () => ({ whatsappStatus: 'PENDING', whatsappError: null, queuedAt: new Date().toISOString() });
+
+function resend(config, id) {
+  const { entryIds, force = false } = parseJson(config.data);
+  const round = activeRound(id);
+  const skipped = [];
+  const requeued = new Set();
+
+  (entryIds ?? round.entries.map((entry) => entry.id)).forEach((entryId) => {
+    const entry = round.entries.find((item) => item.id === entryId);
+    const reason = !entry
+      ? 'not_found'
+      : !entry.sendable
+        ? 'invalid_phone'
+        : entry.whatsappStatus === 'PENDING'
+          ? 'already_pending'
+          : entry.whatsappStatus === 'SENT' && !force
+            ? 'already_sent'
+            : null;
+    if (reason) skipped.push({ entryId, reason });
+    else requeued.add(entryId);
+  });
+
+  saveRound({ ...round, entries: round.entries.map((entry) => (requeued.has(entry.id) ? { ...entry, ...queuedNow() } : entry)) });
+  return [200, { requeued: requeued.size, skipped }];
+}
+
+function fixPhone(config, id, entryId) {
+  const phone = String(parseJson(config.data).phone ?? '').trim();
+  if (!phone || phone.length > 40) throw validationError('phone es obligatorio (hasta 40 caracteres).');
+  const round = activeRound(id);
+  const target = round.entries.find((entry) => entry.id === entryId);
+  if (!target) throw new ApiError(404, 'NOT_FOUND', 'La jugada no pertenece a esa ronda');
+  if (target.whatsappStatus === 'SENT') throw new ApiError(409, 'ALREADY_SENT', 'La jugada ya se envió: el teléfono no se puede corregir');
+
+  // Se vuelve a liquidar con el número nuevo: puede cambiar quién "se vira" y si el teléfono sirve
+  const { entries } = settle({ ...round, entries: round.entries.map((entry) => ({ ...entry, amountBet: entry.rawAmount, phone: entry === target ? phone : entry.phone })) });
+  const updated = saveRound({
+    ...round,
+    revision: round.revision + (phone === target.phone ? 0 : 1),
+    entries: round.entries.map((entry, index) => {
+      const next = { ...entry, ...entries[index] };
+      if (entry !== target) return next;
+      return next.sendable ? { ...next, ...queuedNow() } : { ...next, whatsappStatus: 'FAILED', whatsappError: 'invalid_phone' };
+    }),
+  });
+  const entry = presentRound(updated).entries.find((item) => item.id === entryId);
+  return [200, { entry, sendable: entry.sendable, revision: updated.revision }];
+}
+
+function outbox() {
+  const counts = { pending: 0, sent: 0, failed: 0 };
+  let oldest = null;
+  getRounds().map((round) => settlePending(round)).forEach((round) => {
+    round.entries.forEach((entry) => {
+      if (!entry.sendable) return; // sin teléfono válido nunca entró en la cola
+      counts[entry.whatsappStatus.toLowerCase()] += 1;
+      if (entry.whatsappStatus === 'PENDING' && (!oldest || entry.queuedAt < oldest)) oldest = entry.queuedAt;
+    });
+  });
+  return [200, { ...counts, oldestPendingAt: oldest, nextAttemptAt: oldest }];
+}
+
+function whatsappControl(action) {
+  action();
+  return [202, { status: whatsapp.status().status }];
+}
+
 /* ───────────────────────── Despacho ───────────────────────── */
 
 function route(config) {
@@ -294,6 +375,16 @@ function route(config) {
   if (method === 'POST' && path === '/api/rounds/calculate') return calculate(config);
   if (method === 'POST' && path === '/api/rounds/distribute') return distribute(config);
   if (method === 'GET' && path === '/api/rounds/history') return history(config, url.searchParams);
+
+  if (method === 'GET' && path === '/api/whatsapp/status') return [200, whatsapp.status()];
+  if (method === 'GET' && path === '/api/whatsapp/outbox') return outbox();
+  if (method === 'POST' && path === '/api/whatsapp/reconnect') return whatsappControl(whatsapp.reconnect);
+  if (method === 'POST' && path === '/api/whatsapp/unlink') return whatsappControl(whatsapp.unlink);
+
+  const resendPath = path.match(/^\/api\/rounds\/([^/]+)\/resend$/);
+  if (method === 'POST' && resendPath) return resend(config, decodeURIComponent(resendPath[1]));
+  const phonePath = path.match(/^\/api\/rounds\/([^/]+)\/entries\/([^/]+)\/phone$/);
+  if (method === 'PATCH' && phonePath) return fixPhone(config, decodeURIComponent(phonePath[1]), decodeURIComponent(phonePath[2]));
 
   const byId = path.match(/^\/api\/rounds\/([^/]+)(\/edit\/preview)?$/);
   if (byId) {

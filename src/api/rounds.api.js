@@ -177,6 +177,26 @@ export async function voidRound(id, reason) {
 }
 
 /**
+ * POST /api/rounds/:id/resend: vuelve a poner en cola los mensajes fallidos de una ronda. Sin `entryIds` se
+ * miran todas las jugadas; las ya enviadas o pendientes se omiten. Errores: 404, 409 ROUND_VOIDED.
+ * → { requeued, skipped: [{ entryId, reason }] }
+ */
+export async function resendRound(id, entryIds) {
+  const { data } = await axiosClient.post(`/api/rounds/${encodeURIComponent(id)}/resend`, entryIds ? { entryIds } : {});
+  return { requeued: toNumber(data?.requeued, 0), skipped: data?.skipped ?? [] };
+}
+
+/**
+ * PATCH /api/rounds/:roundId/entries/:entryId/phone: corrige el teléfono de una jugada cuyo mensaje no salió.
+ * `sendable: false` = se guardó, pero el número no sirve para la región. Sube la revisión de la ronda.
+ * Errores: 409 ALREADY_SENT · 409 ROUND_VOIDED · 404 · 400. → { sendable, revision }
+ */
+export async function correctEntryPhone(roundId, entryId, phone) {
+  const { data } = await axiosClient.patch(`/api/rounds/${encodeURIComponent(roundId)}/entries/${encodeURIComponent(entryId)}/phone`, { phone });
+  return { sendable: data?.sendable === true, revision: data?.revision ?? null };
+}
+
+/**
  * POST /api/rounds/:id/edit/preview  (no escribe nada; mismo cuerpo que calculate)
  * → { roundId, revision, settlement, bank: { before, after, delta }, messages: { resend, unchanged, removed } }
  */

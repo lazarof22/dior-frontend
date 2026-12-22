@@ -29,6 +29,7 @@ import { getErrorMessage } from '@/api/axiosClient';
 import { CURRENCIES, DEFAULT_CURRENCY, MAX_ENTRIES } from '@/config/app';
 import { amountInCup, parseAmount, parseRate, readLastRate, saveLastRate } from '@/utils/exchange';
 import { formatMoney, formatRate, formatTyped } from '@/utils/format';
+import { isTypedPhoneValid, PHONE_ERROR, phoneInput } from '@/utils/phoneInput';
 import { REGION_LIST, SIDE_KEYS } from '@/utils/regions';
 import { VIRADO_LABEL, viradoFlags } from '@/utils/virado';
 
@@ -36,25 +37,10 @@ let rowSeq = 0;
 const newRow = (side, data = {}) => ({ id: ++rowSeq, name: '', phone: '', amount: '', currency: DEFAULT_CURRENCY, side, ...data });
 const opposite = (side) => (side === 'AZUL' ? 'BLANCO' : 'AZUL');
 
-/**
- * Regla de teléfono del backend (`src/kernel/phone.ts`): solo se rechaza lo que no puede ser un
- * teléfono, es decir menos de 7 dígitos o un carácter de control. Todo lo demás se envía tal cual
- * y es el backend el que decide si el número resuelve a la región: si no resuelve, la jugada se
- * guarda igual y queda marcada como no enviable para corregirla después.
- */
-const MIN_PHONE_DIGITS = 7;
-const CONTROL_CHARS = /[\u0000-\u001F\u007F]/;
-
-const isValidPhone = (value) => {
-  const raw = String(value ?? '').trim();
-  if (CONTROL_CHARS.test(raw)) return false;
-  return raw.replace(/\D/g, '').length >= MIN_PHONE_DIGITS;
-};
-
 const validateRow = (row) => {
   const errors = {};
   if (row.name.trim().length < 2) errors.name = 'Escribe el nombre';
-  if (!isValidPhone(row.phone)) errors.phone = 'WhatsApp inválido (7 dígitos como mínimo)';
+  if (!isTypedPhoneValid(row.phone)) errors.phone = PHONE_ERROR;
   const amount = parseAmount(row.amount);
   if (!amount.ok) errors.amount = amount.error;
   return errors;
@@ -154,7 +140,7 @@ function BettorRow({ index, row, region, cup, virado, errors, showErrors, canRem
         placeholder={region.phonePlaceholder}
         value={row.phone}
         disabled={disabled}
-        onChange={(e) => onChange({ phone: e.target.value.replace(/[^\d+()\-\s]/g, '') })}
+        onChange={(e) => onChange({ phone: phoneInput(e.target.value) })}
         error={Boolean(err('phone'))}
         helperText={err('phone')}
         slotProps={{

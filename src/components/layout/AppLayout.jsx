@@ -8,6 +8,7 @@ import Sidebar from './Sidebar';
 import TopbarDIOR from './TopbarDIOR';
 import { BankProvider } from '@/context/BankContext';
 import { NotificationsProvider } from '@/context/NotificationsContext';
+import { WhatsappProvider } from '@/context/WhatsappContext';
 
 /**
  * Estructura de la app autenticada: barra lateral + topbar persistente + contenido.
@@ -46,36 +47,38 @@ export default function AppLayout() {
 
   return (
     <BankProvider>
-      <NotificationsProvider>
-        <Box
-          sx={{
-            display: 'flex',
-            alignItems: 'flex-start',
-            gap: 3,
-            mx: 'auto',
-            maxWidth: 1680,
-            minHeight: '100vh',
-            p: { xs: 2, md: 3 },
-          }}
-        >
-          {isDesktop && <Sidebar onCreate={() => openCreate()} />}
+      <WhatsappProvider>
+        <NotificationsProvider>
+          <Box
+            sx={{
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: 3,
+              mx: 'auto',
+              maxWidth: 1680,
+              minHeight: '100vh',
+              p: { xs: 2, md: 3 },
+            }}
+          >
+            {isDesktop && <Sidebar onCreate={() => openCreate()} />}
 
-          <Drawer open={drawerOpen && !isDesktop} onClose={() => setDrawerOpen(false)}>
-            <Sidebar variant="drawer" onCreate={() => openCreate()} onNavigate={() => setDrawerOpen(false)} />
-          </Drawer>
+            <Drawer open={drawerOpen && !isDesktop} onClose={() => setDrawerOpen(false)}>
+              <Sidebar variant="drawer" onCreate={() => openCreate()} onNavigate={() => setDrawerOpen(false)} />
+            </Drawer>
 
-          <Box component="main" sx={{ flex: 1, minWidth: 0 }}>
-            <TopbarDIOR
-              showMenuButton={!isDesktop}
-              onMenu={() => setDrawerOpen(true)}
-              onCreate={() => openCreate()}
-              search={search}
-              onSearch={onDashboard ? setSearch : undefined}
-            />
-            <Outlet context={outletContext} />
+            <Box component="main" sx={{ flex: 1, minWidth: 0 }}>
+              <TopbarDIOR
+                showMenuButton={!isDesktop}
+                onMenu={() => setDrawerOpen(true)}
+                onCreate={() => openCreate()}
+                search={search}
+                onSearch={onDashboard ? setSearch : undefined}
+              />
+              <Outlet context={outletContext} />
+            </Box>
           </Box>
-        </Box>
-      </NotificationsProvider>
+        </NotificationsProvider>
+      </WhatsappProvider>
     </BankProvider>
   );
 }

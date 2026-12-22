@@ -145,7 +145,7 @@ function RoundActions({ round, onEdit, onVoid, full = false }) {
 }
 
 /** Detalle desplegable de una ronda: datos de la ronda, motivo de anulación, jugadas y acciones. */
-function RoundDetails({ round, region, onEdit, onVoid }) {
+function RoundDetails({ round, region, onEdit, onVoid, onResend, onFixPhone }) {
   const regionOfRound = REGIONS[round.region] ?? region;
   const photo = photoHref(round.photoUrl);
 
@@ -188,7 +188,7 @@ function RoundDetails({ round, region, onEdit, onVoid }) {
         {formatMoney(round.bankProfit, round.currency)} · Margen neto: {formatMoney(round.netMargin, round.currency)}
       </Typography>
 
-      <RoundEntries round={round} region={regionOfRound} />
+      <RoundEntries round={round} region={regionOfRound} onResend={onResend} onFixPhone={onFixPhone} />
 
       {!round.voided && (
         <Box sx={{ mt: 2, display: 'block', [`@container ${CONTAINER} (min-width: ${ACTIONS_FROM}px)`]: { display: 'none' } }}>
@@ -199,7 +199,7 @@ function RoundDetails({ round, region, onEdit, onVoid }) {
   );
 }
 
-function RoundRow({ round, region, showRegion, open, onToggle, onEdit, onVoid }) {
+function RoundRow({ round, region, showRegion, open, onToggle, onEdit, onVoid, onResend, onFixPhone }) {
   const status = rowStatus(round);
   const [winnerFirst, ...winnerTail] = sideLabel(round, region).split(' ');
   const winnerRest = winnerTail.join(' ');
@@ -327,7 +327,7 @@ function RoundRow({ round, region, showRegion, open, onToggle, onEdit, onVoid })
       <TableRow>
         <TableCell colSpan={8} sx={{ p: 0, borderBottom: open ? undefined : 'none' }}>
           <Collapse in={open} timeout="auto" unmountOnExit id={detailsId}>
-            <RoundDetails round={round} region={region} onEdit={onEdit} onVoid={onVoid} />
+            <RoundDetails round={round} region={region} onEdit={onEdit} onVoid={onVoid} onResend={onResend} onFixPhone={onFixPhone} />
           </Collapse>
         </TableCell>
       </TableRow>
@@ -367,7 +367,8 @@ function SkeletonRows() {
 /**
  * Historial de rondas (GET /api/rounds/history) con paginación REAL (limit/offset en el servidor),
  * filtros por región y moneda, "Ver anuladas" y cada ronda desplegable con sus jugadas. Desde la fila se
- * puede Editar (pantalla /rondas/:id/editar) o Anular (diálogo con motivo) una ronda activa.
+ * puede Editar (pantalla /rondas/:id/editar) o Anular (diálogo con motivo) una ronda activa, y desde sus
+ * jugadas reenviar los mensajes fallidos o corregir un teléfono.
  *
  *  - `filters` = { region: 'ALL' | 'RD' | 'CUBA', currency: 'ALL' | 'USD' | 'CUP', voided: boolean }
  *  - `query` (el buscador del topbar) filtra solo las rondas de la página cargada.
@@ -388,6 +389,8 @@ export default function HistoryTable({
   query = '',
   onEdit,
   onVoid,
+  onResend,
+  onFixPhone,
 }) {
   const [openIds, setOpenIds] = useState(() => new Set());
   const toggle = (id) =>
@@ -528,6 +531,8 @@ export default function HistoryTable({
                     onToggle={() => toggle(round.id)}
                     onEdit={onEdit}
                     onVoid={onVoid}
+                    onResend={onResend}
+                    onFixPhone={onFixPhone}
                   />
                 ))}
             </TableBody>

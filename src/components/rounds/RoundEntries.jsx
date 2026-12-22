@@ -3,13 +3,18 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
 import List from '@mui/material/List';
+import IconButton from '@mui/material/IconButton';
 import ListItem from '@mui/material/ListItem';
 import Stack from '@mui/material/Stack';
+import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
+import EditRounded from '@mui/icons-material/EditRounded';
+import ReplayRounded from '@mui/icons-material/ReplayRounded';
 import SwapHorizRounded from '@mui/icons-material/SwapHorizRounded';
 import { SideDot } from '@/components/common/SideSelector';
 import { colors } from '@/theme/palette';
+import { describeWhatsappError } from '@/utils/whatsappErrors';
 import { MESSAGE_TYPE_LABEL } from '@/utils/whatsappMessages';
 import { formatMoney, formatSigned, plural } from '@/utils/format';
 
@@ -17,22 +22,23 @@ const PAGE = 50; // jugadas que se pintan de una vez (una ronda puede tener cien
 
 /**
  * Estado del WhatsApp de una jugada (`whatsappStatus` + `whatsappError`):
- *   PENDING → Pendiente · SENT → Enviado · FAILED → Falló · CANCELLED → Cancelado · `invalid_phone` → "Sin WhatsApp"
+ *   PENDING → Pendiente · SENT → Enviado · FAILED → Falló · `round_voided` → Cancelado · `invalid_phone` → "Sin WhatsApp"
  */
 export function whatsappState(entry) {
   if (entry.whatsappError === 'invalid_phone' || entry.sendable === false) {
     return { key: 'NONE', label: 'Sin WhatsApp', color: 'default', hint: 'El teléfono no pudo asociarse a la región: no recibe mensaje.' };
   }
+  // Al anular una ronda, los mensajes que seguían en cola quedan FAILED con este código: no son un fallo
+  if (entry.whatsappError === 'round_voided') {
+    return { key: 'CANCELED', label: 'Cancelado', color: 'default', hint: describeWhatsappError(entry.whatsappError) };
+  }
   switch (entry.whatsappStatus) {
     case 'SENT':
       return { key: 'SENT', label: 'Enviado', color: 'success' };
     case 'FAILED':
-      return { key: 'FAILED', label: 'Falló', color: 'error', hint: entry.whatsappError ?? undefined };
+      return { key: 'FAILED', label: 'Falló', color: 'error', hint: describeWhatsappError(entry.whatsappError) ?? undefined };
     case 'PENDING':
       return { key: 'PENDING', label: 'Pendiente', color: 'warning' };
-    case 'CANCELED':
-    case 'CANCELLED':
-      return { key: 'CANCELED', label: 'Cancelado', color: 'default', hint: 'Se canceló al anular la ronda: no llegó a enviarse.' };
     default:
       return { key: 'UNKNOWN', label: 'Sin estado', color: 'default' };
   }
@@ -60,13 +66,29 @@ export function whatsappSummary(operations) {
  * Jugadas de una ronda guardada (historial): nombre, teléfono, lado, el monto real en la moneda de la ronda y,
  * si se convirtió, los dólares que escribió el operador, resultado (GANÓ / PERDIÓ), formato del mensaje (Ganó / Perdió /
  * Se viró) y el estado del WhatsApp (Pendiente / Enviado / Falló / Sin WhatsApp) con su error si lo hubo.
+ *
+ * En una ronda vigente, `onResend(round, entryIds?)` reenvía un mensaje fallido (o todos, sin ids) y
+ * `onFixPhone(round, entry)` corrige el teléfono de una jugada cuyo mensaje todavía no salió.
  */
-export default function RoundEntries({ round, region }) {
+export default function RoundEntries({ round, region, onResend, onFixPhone }) {
   const { operations, currency } = round;
   const [limit, setLimit] = useState(PAGE);
   const summary = useMemo(() => whatsappSummary(operations), [operations]);
   const isCup = currency === 'CUP';
   const visible = operations.slice(0, limit);
+
+  const [resending, setResending] = useState(false);
+  const canResend = Boolean(onResend) && !round.voided;
+  const canFix = Boolean(onFixPhone) && !round.voided;
+  const failed = useMemo(() => operations.filter((op) => whatsappState(op).key === 'FAILED').length, [operations]);
+  const resend = async (...args) => {
+    setResending(true);
+    try {
+      await onResend(round, ...args);
+    } finally {
+      setResending(false);
+    }
+  };
 
   return (
     <Box>
@@ -74,11 +96,18 @@ export default function RoundEntries({ round, region }) {
         <Typography variant="subtitle2" component="h4" sx={{ fontWeight: 800 }}>
           Jugadas ({operations.length})
         </Typography>
-        {summary && (
-          <Typography variant="caption" data-testid="whatsapp-summary" sx={{ color: 'text.secondary' }}>
-            WhatsApp: {summary}
-          </Typography>
-        )}
+        <Stack direction="row" useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', columnGap: 1.5, rowGap: 0.5 }}>
+          {summary && (
+            <Typography variant="caption" data-testid="whatsapp-summary" sx={{ color: 'text.secondary' }}>
+              WhatsApp: {summary}
+            </Typography>
+          )}
+          {canResend && failed > 0 && (
+            <Button size="small" variant="outlined" startIcon={<ReplayRounded />} disabled={resending} onClick={() => resend()}>
+              Reenviar fallidos ({failed})
+            </Button>
+          )}
+        </Stack>
       </Stack>
 
       <List disablePadding aria-label={`Jugadas de la ronda ${round.id}`} sx={{ display: 'grid', gap: 0.75, gridTemplateColumns: 'minmax(0, 1fr)' }}>
@@ -111,9 +140,23 @@ export default function RoundEntries({ round, region }) {
                     {op.name}
                   </Typography>
                 </Stack>
-                <Typography variant="caption" noWrap sx={{ display: 'block', color: 'text.secondary' }}>
-                  {op.phone} · {region.sideLabels[op.side] ?? op.side}
-                </Typography>
+                <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', minWidth: 0 }}>
+                  <Typography variant="caption" noWrap sx={{ color: 'text.secondary' }}>
+                    {op.phone} · {region.sideLabels[op.side] ?? op.side}
+                  </Typography>
+                  {canFix && op.whatsappStatus !== 'SENT' && (
+                    <Tooltip title="Corregir teléfono">
+                      <IconButton
+                        size="small"
+                        aria-label={`Corregir teléfono de ${op.name}`}
+                        onClick={() => onFixPhone(round, op)}
+                        sx={{ p: 0.25, color: colors.mint }}
+                      >
+                        <EditRounded sx={{ fontSize: 16 }} />
+                      </IconButton>
+                    </Tooltip>
+                  )}
+                </Stack>
               </Box>
 
               {/* Cuánto: el monto real y, si se convirtió, los dólares escritos */}
@@ -161,11 +204,25 @@ export default function RoundEntries({ round, region }) {
                 </Stack>
               </Stack>
 
-              {/* Error de WhatsApp (salvo "sin WhatsApp", que ya lo dice la etiqueta) */}
-              {op.whatsappError && wa.key !== 'NONE' && (
-                <Typography variant="caption" sx={{ gridColumn: '1 / -1', color: colors.redSoft, overflowWrap: 'anywhere' }}>
-                  Error de WhatsApp: {op.whatsappError}
-                </Typography>
+              {/* Por qué no recibió su mensaje (lo cancelado al anular ya lo dice la etiqueta) */}
+              {op.whatsappError && wa.key !== 'CANCELED' && (
+                <Stack direction="row" useFlexGap sx={{ gridColumn: '1 / -1', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', columnGap: 1.5 }}>
+                  <Typography variant="caption" sx={{ flex: '1 1 200px', minWidth: 0, color: wa.key === 'NONE' ? 'text.secondary' : colors.redSoft, overflowWrap: 'anywhere' }}>
+                    {describeWhatsappError(op.whatsappError)}
+                  </Typography>
+                  {canResend && wa.key === 'FAILED' && (
+                    <Button
+                      size="small"
+                      startIcon={<ReplayRounded />}
+                      disabled={resending}
+                      aria-label={`Reenviar mensaje de ${op.name}`}
+                      sx={{ px: 1, ml: -1 }}
+                      onClick={() => resend([op.id])}
+                    >
+                      Reenviar
+                    </Button>
+                  )}
+                </Stack>
               )}
             </ListItem>
           );

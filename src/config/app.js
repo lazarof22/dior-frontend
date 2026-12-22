@@ -20,6 +20,10 @@ export const BANK_RATE = 0.05; // 5 % que retiene el banco
 export const BANK_LABEL = 'BANCO ACUMULADO (5%)';
 export const BANK_POLL_MS = 30_000; // refresco automático del contador en vivo
 
+// WhatsApp: cada cuánto se consulta la conexión (el QR caduca en segundos, por eso `linking` es corto)
+export const WHATSAPP_PATH = '/whatsapp';
+export const WHATSAPP_POLL_MS = { background: 30_000, page: 10_000, linking: 3_000 };
+
 /**
  * Monedas. La ronda se liquida en UNA moneda, pero en una ronda en CUP cada monto se puede escribir en
  * dólares (el backend lo convierte: monto × cambio, al centavo) o directamente en pesos (queda igual).

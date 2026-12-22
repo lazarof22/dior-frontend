@@ -22,14 +22,18 @@ import EventRounded from '@mui/icons-material/EventRounded';
 import HomeRounded from '@mui/icons-material/HomeRounded';
 import KeyboardArrowDownRounded from '@mui/icons-material/KeyboardArrowDownRounded';
 import ShieldRounded from '@mui/icons-material/ShieldRounded';
+import WhatsApp from '@mui/icons-material/WhatsApp';
 import GlassCard from '@/components/common/GlassCard';
+import StatusDot from '@/components/common/StatusDot';
 import { useAuth } from '@/context/AuthContext';
 import { useBank } from '@/context/BankContext';
+import { useWhatsapp } from '@/context/WhatsappContext';
 import useRegion from '@/hooks/useRegion';
-import { API_URL, USE_MOCK } from '@/config/app';
+import { API_URL, USE_MOCK, WHATSAPP_PATH } from '@/config/app';
 import { colors } from '@/theme/palette';
 import { initials, scrollToId } from '@/utils/format';
 import { REGION_LIST } from '@/utils/regions';
+import { connectionStatus } from '@/utils/whatsappStatus';
 
 const apiHost = () => {
   try {
@@ -92,7 +96,9 @@ export default function Sidebar({ onCreate, onNavigate, variant = 'permanent' })
   const [regionCode, setRegion] = useRegion();
   const [eventsOpen, setEventsOpen] = useState(true);
   const navigate = useNavigate();
-  const onDashboard = useLocation().pathname === '/';
+  const { pathname } = useLocation();
+  const onDashboard = pathname === '/';
+  const whatsapp = connectionStatus(useWhatsapp().connection);
 
   // Historial y Banco están en el dashboard: desde otra pantalla (Editar ronda) se vuelve a él y se baja hasta la sección
   const goTo = (id) => () => (onDashboard ? scrollToId(id) : navigate({ pathname: '/', hash: `#${id}` }));
@@ -216,6 +222,13 @@ export default function Sidebar({ onCreate, onNavigate, variant = 'permanent' })
               }}
             />
           }
+        />
+        <NavItem
+          icon={<WhatsApp />}
+          label="WhatsApp"
+          selected={pathname === WHATSAPP_PATH}
+          onClick={run(() => navigate(WHATSAPP_PATH))}
+          trailing={<StatusDot color={whatsapp.color} label={`WhatsApp: ${whatsapp.label}`} />}
         />
       </List>
 

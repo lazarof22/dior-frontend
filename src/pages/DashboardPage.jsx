@@ -15,8 +15,11 @@ import EventHeroCard from '@/components/dashboard/EventHeroCard';
 import TotalAssetCard from '@/components/dashboard/TotalAssetCard';
 import CreateRoundDialog from '@/components/rounds/CreateRoundDialog';
 import HistoryTable from '@/components/rounds/HistoryTable';
+import CorrectPhoneDialog from '@/components/rounds/CorrectPhoneDialog';
 import VoidRoundDialog from '@/components/rounds/VoidRoundDialog';
 import { useBank } from '@/context/BankContext';
+import { getErrorMessage } from '@/api/axiosClient';
+import { resendRound } from '@/api/rounds.api';
 import { useNotifications } from '@/context/NotificationsContext';
 import useRegion from '@/hooks/useRegion';
 import useRoundsHistory from '@/hooks/useRoundsHistory';
@@ -57,6 +60,7 @@ export default function DashboardPage() {
   const [reloadKey, setReloadKey] = useState(0);
   const [toast, setToast] = useState({ open: false, severity: 'success', message: '' });
   const [voidState, setVoidState] = useState({ open: false, round: null });
+  const [phoneState, setPhoneState] = useState({ open: false, round: null, entry: null });
 
   const history = useRoundsHistory({
     region: historyRegion === 'ALL' ? undefined : historyRegion,
@@ -89,9 +93,10 @@ export default function DashboardPage() {
     return () => clearTimeout(timer);
   }, [location.hash]);
 
+  const reloadHistory = () => setReloadKey((key) => key + 1);
   const refreshAll = () => {
     refreshBank();
-    setReloadKey((key) => key + 1);
+    reloadHistory();
   };
 
   const showToast = (severity, message) => setToast({ open: true, severity, message });
@@ -135,6 +140,24 @@ export default function DashboardPage() {
     const label = `#${shortId(target.id)}`;
     push({ title: `Ronda ${label} anulada`, body: `Se revirtieron ${bankCut} del banco en ${target.currency}.` });
     showToast('success', `Ronda ${label} anulada. Se revirtieron ${bankCut} del banco en ${target.currency}.`);
+  };
+
+  const handleResend = async (round, entryIds) => {
+    try {
+      const { requeued } = await resendRound(round.id, entryIds);
+      if (requeued > 0) showToast('success', `${plural(requeued, 'mensaje vuelve', 'mensajes vuelven')} a la cola de WhatsApp.`);
+      else showToast('info', 'No quedaban mensajes fallidos que reenviar.');
+    } catch (error) {
+      showToast('error', getErrorMessage(error, 'No se pudieron reenviar los mensajes.'));
+    }
+    reloadHistory();
+  };
+
+  const handlePhoneFixed = ({ entry, sendable }) => {
+    reloadHistory();
+    if (!sendable) return; // el diálogo sigue abierto y explica que el número no sirve
+    setPhoneState((state) => ({ ...state, open: false }));
+    showToast('success', `Teléfono de ${entry.name} corregido: su mensaje vuelve a la cola.`);
   };
 
   return (
@@ -210,7 +233,7 @@ export default function DashboardPage() {
             total={history.total}
             loading={history.loading}
             error={history.error}
-            onRetry={() => setReloadKey((key) => key + 1)}
+            onRetry={reloadHistory}
             region={region}
             filters={{ region: historyRegion, currency: currencyFilter, voided: voidedOnly }}
             onFiltersChange={handleFilters}
@@ -221,6 +244,8 @@ export default function DashboardPage() {
             query={search}
             onEdit={handleEdit}
             onVoid={(round) => setVoidState({ open: true, round })}
+            onResend={handleResend}
+            onFixPhone={(round, entry) => setPhoneState({ open: true, round, entry })}
           />
         </Stack>
       </Fade>
@@ -246,6 +271,15 @@ export default function DashboardPage() {
         round={voidState.round}
         onClose={() => setVoidState((state) => ({ ...state, open: false }))}
         onVoided={handleVoided}
+      />
+
+      <CorrectPhoneDialog
+        key={phoneState.entry?.id}
+        open={phoneState.open}
+        round={phoneState.round}
+        entry={phoneState.entry}
+        onClose={() => setPhoneState((state) => ({ ...state, open: false }))}
+        onFixed={handlePhoneFixed}
       />
 
       <Snackbar

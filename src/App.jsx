@@ -7,6 +7,7 @@ import { AuthProvider } from '@/context/AuthContext';
 import DashboardPage from '@/pages/DashboardPage';
 import EditRoundPage from '@/pages/EditRoundPage';
 import OperatorLoginPage from '@/pages/OperatorLoginPage';
+import WhatsappPage from '@/pages/WhatsappPage';
 import diorTheme from '@/theme/diorTheme';
 
 /** /rondas/:id/editar — con `key` para que cada ronda arranque con su propio estado. */
@@ -28,6 +29,7 @@ export default function App() {
               <Route element={<AppLayout />}>
                 <Route index element={<DashboardPage />} />
                 <Route path="rondas/:id/editar" element={<EditRoundRoute />} />
+                <Route path="whatsapp" element={<WhatsappPage />} />
               </Route>
             </Route>
 
