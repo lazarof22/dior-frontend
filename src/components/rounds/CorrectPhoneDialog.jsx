@@ -6,17 +6,15 @@ import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
-import InputAdornment from '@mui/material/InputAdornment';
 import Stack from '@mui/material/Stack';
-import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import EditRounded from '@mui/icons-material/EditRounded';
-import WhatsApp from '@mui/icons-material/WhatsApp';
+import PhoneField from '@/components/common/PhoneField';
 import { getErrorCode, getErrorMessage, getErrorStatus } from '@/api/axiosClient';
 import { correctEntryPhone } from '@/api/rounds.api';
 import { colors } from '@/theme/palette';
 import { plural, samePhone } from '@/utils/format';
-import { isTypedPhoneValid, PHONE_ERROR, phoneInput } from '@/utils/phoneInput';
+import { composePhone, parsePhone, phoneError } from '@/utils/phoneInput';
 import { REGIONS } from '@/utils/regions';
 
 function describePhoneError(error) {
@@ -28,18 +26,18 @@ function describePhoneError(error) {
 }
 
 function PhoneForm({ round, entry, onClose, onFixed }) {
-  const [phone, setPhone] = useState(entry.phone);
-  const [saved, setSaved] = useState(entry.phone); // último número que guardó el servidor
+  const [phone, setPhone] = useState(() => parsePhone(entry.phone, round.region));
+  const [saved, setSaved] = useState(() => composePhone(phone)); // último número que guardó el servidor
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null); // { severity, message }
 
-  const typed = phone.trim();
-  const valid = isTypedPhoneValid(typed);
+  const typed = composePhone(phone);
+  const problem = phoneError(phone);
   const others = round.operations.filter((op) => op.id !== entry.id && samePhone(op.phone, entry.phone)).length;
 
   const handleSubmit = async (event) => {
     event.preventDefault();
-    if (busy || !valid || typed === saved) return;
+    if (busy || problem || typed === saved) return;
     setBusy(true);
     setNotice(null);
     try {
@@ -66,30 +64,18 @@ function PhoneForm({ round, entry, onClose, onFixed }) {
           </Typography>
           {/* El contenedor deja espacio arriba para la etiqueta flotante del campo */}
           <Box sx={{ pt: 1 }}>
-            <TextField
-              label="Teléfono WhatsApp"
-              type="tel"
+            <PhoneField
               fullWidth
               autoFocus
               value={phone}
               disabled={busy}
-              onChange={(e) => {
-                setPhone(phoneInput(e.target.value));
+              countryLabel="País del teléfono"
+              onChange={(next) => {
+                setPhone(next);
                 setNotice(null);
               }}
-              error={typed !== '' && !valid}
-              helperText={typed !== '' && !valid ? PHONE_ERROR : undefined}
-              placeholder={REGIONS[round.region]?.phonePlaceholder}
-              slotProps={{
-                input: {
-                  startAdornment: (
-                    <InputAdornment position="start">
-                      <WhatsApp fontSize="small" sx={{ color: 'success.main' }} />
-                    </InputAdornment>
-                  ),
-                },
-                htmlInput: { maxLength: 22, autoComplete: 'off' },
-              }}
+              error={typed !== '' && Boolean(problem)}
+              helperText={typed !== '' ? problem : undefined}
             />
           </Box>
           {others > 0 && (
@@ -104,7 +90,7 @@ function PhoneForm({ round, entry, onClose, onFixed }) {
         <Button onClick={onClose} disabled={busy} color="inherit">
           Cerrar
         </Button>
-        <Button type="submit" variant="contained" loading={busy} disabled={!valid || typed === saved}>
+        <Button type="submit" variant="contained" loading={busy} disabled={Boolean(problem) || typed === saved}>
           Guardar y enviar
         </Button>
       </DialogActions>

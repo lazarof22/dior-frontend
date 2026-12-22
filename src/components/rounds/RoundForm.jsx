@@ -23,58 +23,44 @@ import CalculateRounded from '@mui/icons-material/CalculateRounded';
 import DeleteOutlineRounded from '@mui/icons-material/DeleteOutlineRounded';
 import PersonRounded from '@mui/icons-material/PersonRounded';
 import SwapHorizRounded from '@mui/icons-material/SwapHorizRounded';
-import WhatsApp from '@mui/icons-material/WhatsApp';
+import InlineSelect from '@/components/common/InlineSelect';
+import PhoneField from '@/components/common/PhoneField';
 import SideSelector, { SideDot } from '@/components/common/SideSelector';
 import { getErrorMessage } from '@/api/axiosClient';
 import { CURRENCIES, DEFAULT_CURRENCY, MAX_ENTRIES } from '@/config/app';
 import { amountInCup, parseAmount, parseRate, readLastRate, saveLastRate } from '@/utils/exchange';
 import { formatMoney, formatRate, formatTyped } from '@/utils/format';
-import { isTypedPhoneValid, PHONE_ERROR, phoneInput } from '@/utils/phoneInput';
+import { composePhone, defaultCountry, parsePhone, phoneError } from '@/utils/phoneInput';
 import { REGION_LIST, SIDE_KEYS } from '@/utils/regions';
 import { VIRADO_LABEL, viradoFlags } from '@/utils/virado';
 
+const CURRENCY_OPTIONS = CURRENCIES.map((code) => ({ value: code, label: code }));
+
 let rowSeq = 0;
-const newRow = (side, data = {}) => ({ id: ++rowSeq, name: '', phone: '', amount: '', currency: DEFAULT_CURRENCY, side, ...data });
+const newRow = (side, data = {}) => ({
+  id: ++rowSeq,
+  name: '',
+  phone: { country: null, number: '' }, // sin país elegido, el de la región
+  amount: '',
+  currency: DEFAULT_CURRENCY,
+  side,
+  ...data,
+});
+/** Fila de una ronda guardada: el teléfono se separa en país y número, y se recuerda tal como estaba. */
+const savedRow = (row, region) => newRow(row.side, { ...row, savedPhone: row.phone.trim(), savedRegion: region, phone: parsePhone(row.phone, region) });
+const rowPhone = (row, region) => ({ ...row.phone, country: row.phone.country ?? defaultCountry(region) });
 const opposite = (side) => (side === 'AZUL' ? 'BLANCO' : 'AZUL');
 
-const validateRow = (row) => {
+const validateRow = (row, region) => {
   const errors = {};
   if (row.name.trim().length < 2) errors.name = 'Escribe el nombre';
-  if (!isTypedPhoneValid(row.phone)) errors.phone = PHONE_ERROR;
+  // Un teléfono guardado que nadie tocó no se vuelve a juzgar: no debe impedir editar lo demás
+  const phone = row.savedPhone ? undefined : phoneError(rowPhone(row, region));
+  if (phone) errors.phone = phone;
   const amount = parseAmount(row.amount);
   if (!amount.ok) errors.amount = amount.error;
   return errors;
 };
-
-/** Moneda en la que se escribe el monto de una fila: va dentro del propio campo, delante de la cifra. */
-function AmountCurrencySelect({ value, onChange, disabled, label }) {
-  return (
-    <InputAdornment position="start" sx={{ mr: 0.5 }}>
-      <Select
-        variant="standard"
-        disableUnderline
-        value={value}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.value)}
-        SelectDisplayProps={{ 'aria-label': label }}
-        sx={{
-          fontSize: 12.5,
-          fontWeight: 800,
-          color: 'primary.main',
-          '& .MuiSelect-select': { py: 0.25, '&:focus': { backgroundColor: 'transparent' } },
-          '& .MuiSelect-select:focus-visible': { borderRadius: '6px', backgroundColor: 'action.focus' },
-          '& .MuiSelect-icon': { fontSize: 18 },
-        }}
-      >
-        {CURRENCIES.map((code) => (
-          <MenuItem key={code} value={code}>
-            {code}
-          </MenuItem>
-        ))}
-      </Select>
-    </InputAdornment>
-  );
-}
 
 /**
  * Una fila del formulario dinámico: Nombre · Teléfono WhatsApp · Monto (con su moneda) · Lado apostado.
@@ -133,26 +119,14 @@ function BettorRow({ index, row, region, cup, virado, errors, showErrors, canRem
         }}
       />
 
-      <TextField
-        label="Teléfono WhatsApp"
+      <PhoneField
         size="small"
-        type="tel"
-        placeholder={region.phonePlaceholder}
-        value={row.phone}
+        value={rowPhone(row, region.code)}
         disabled={disabled}
-        onChange={(e) => onChange({ phone: phoneInput(e.target.value) })}
+        countryLabel={`País del teléfono del apostador ${index + 1}`}
+        onChange={(phone) => onChange({ phone, savedPhone: undefined })}
         error={Boolean(err('phone'))}
         helperText={err('phone')}
-        slotProps={{
-          input: {
-            startAdornment: (
-              <InputAdornment position="start">
-                <WhatsApp fontSize="small" sx={{ color: 'success.main' }} />
-              </InputAdornment>
-            ),
-          },
-          htmlInput: { maxLength: 22, autoComplete: 'off' },
-        }}
       />
 
       <TextField
@@ -166,12 +140,15 @@ function BettorRow({ index, row, region, cup, virado, errors, showErrors, canRem
         slotProps={{
           input: {
             startAdornment: (
-              <AmountCurrencySelect
-                value={row.currency}
-                disabled={disabled}
-                label={`Moneda del monto del apostador ${index + 1}`}
-                onChange={(currency) => onChange({ currency })}
-              />
+              <InputAdornment position="start" sx={{ mr: 0.5 }}>
+                <InlineSelect
+                  value={row.currency}
+                  disabled={disabled}
+                  label={`Moneda del monto del apostador ${index + 1}`}
+                  options={CURRENCY_OPTIONS}
+                  onChange={(currency) => onChange({ currency })}
+                />
+              </InputAdornment>
             ),
           },
           htmlInput: { inputMode: 'decimal', maxLength: 12, autoComplete: 'off' },
@@ -233,7 +210,7 @@ export default function RoundForm({
 }) {
   const [rows, setRows] = useState(() =>
     initial?.rows?.length
-      ? initial.rows.map((row) => newRow(row.side, row))
+      ? initial.rows.map((row) => savedRow(row, region.code))
       : [newRow(initialSide), newRow(opposite(initialSide))],
   );
   const [winner, setWinner] = useState(initial?.winner ?? '');
@@ -251,9 +228,12 @@ export default function RoundForm({
   const rateParsed = useMemo(() => parseRate(rate), [rate]);
   const showRateError = needsRate && !rateParsed.ok && (submitted || rate.trim() !== '');
 
-  const rowErrors = useMemo(() => Object.fromEntries(rows.map((r) => [r.id, validateRow(r)])), [rows]);
+  const rowErrors = useMemo(() => Object.fromEntries(rows.map((r) => [r.id, validateRow(r, region.code)])), [rows, region.code]);
+  // Lo que viaja: el número completo, o el guardado tal cual si nadie lo tocó (reescribirlo contaría como un
+  // cambio y reenviaría su mensaje). Si cambia la región va completo: un número local pasaría a ser de otro país.
+  const phones = useMemo(() => rows.map((r) => (r.savedPhone && r.savedRegion === region.code ? r.savedPhone : composePhone(rowPhone(r, region.code)))), [rows, region.code]);
   // Filas cuyo teléfono apuesta a los dos lados → "Se vira (Ambos bandos)"
-  const virados = useMemo(() => viradoFlags(rows), [rows]);
+  const virados = useMemo(() => viradoFlags(rows.map((r, i) => ({ side: r.side, phone: phones[i] }))), [rows, phones]);
   // Lo escrito y, en una ronda en CUP, su monto real en pesos fila por fila (así suma el backend)
   const parsed = useMemo(() => rows.map((r) => parseAmount(r.amount)), [rows]);
   const converted = useMemo(
@@ -322,8 +302,7 @@ export default function RoundForm({
       ...(needsRate ? { exchangeRate: rateParsed.value } : {}),
       bettors: rows.map((r, i) => ({
         name: r.name.trim(),
-        // Tal como lo tipeó el operador: el backend normaliza y guarda el original.
-        phone: r.phone.trim(),
+        phone: phones[i],
         amount: parsed[i].value, // tal como se escribió, en `currency`
         currency: r.currency,
         side: r.side,

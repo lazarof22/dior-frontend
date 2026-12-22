@@ -16,7 +16,7 @@ export const REGIONS = {
     layout: 'horizontal',
     sideLabels: { AZUL: 'Azul', BLANCO: 'Blanco' },
     betLabels: { AZUL: 'Apostar Azul', BLANCO: 'Apostar Blanco' },
-    phonePlaceholder: '+1 809 555 0123',
+    country: 'DO', // con el que arranca el selector del teléfono
   },
   CUBA: {
     code: 'CUBA',
@@ -24,7 +24,7 @@ export const REGIONS = {
     layout: 'vertical',
     sideLabels: { AZUL: 'Azul Arriba', BLANCO: 'Blanco Abajo' },
     betLabels: { AZUL: 'Apostar Arriba', BLANCO: 'Apostar Abajo' },
-    phonePlaceholder: '+53 5 123 4567',
+    country: 'CU',
   },
 };
 

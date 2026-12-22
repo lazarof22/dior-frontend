@@ -87,7 +87,7 @@ describe('corregir teléfono', () => {
     await user.clear(field);
     await user.type(field, '53599999');
     await user.click(save());
-    expect(patch).toHaveBeenCalledWith('/api/rounds/r1/entries/c/phone', { phone: '53599999' });
+    expect(patch).toHaveBeenCalledWith('/api/rounds/r1/entries/c/phone', { phone: '+5353599999' });
     expect(onFixed).toHaveBeenCalledWith(expect.objectContaining({ sendable: true }));
   });
 
@@ -97,11 +97,14 @@ describe('corregir teléfono', () => {
     const field = screen.getByLabelText('Teléfono WhatsApp');
     await user.clear(field);
     await user.type(field, '1234567');
+    expect(save().disabled).toBe(true); // le falta un dígito: se avisa sin preguntarle al servidor
+    expect(screen.getByText(/son 8 dígitos/)).toBeTruthy();
+    await user.type(field, '1');
     await user.click(save());
     expect(await screen.findByText(/no es un número válido para Cuba/)).toBeTruthy();
 
     patch.mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'ALREADY_SENT', message: 'x' } } } });
-    await user.type(field, '8');
+    await user.type(field, '{Backspace}8');
     await user.click(save());
     expect(await screen.findByText(/ya se envió/)).toBeTruthy();
   });
