@@ -11,6 +11,8 @@ import Link from '@mui/material/Link';
 import Skeleton from '@mui/material/Skeleton';
 import Stack from '@mui/material/Stack';
 import Switch from '@mui/material/Switch';
+import InputBase from '@mui/material/InputBase';
+import SearchRounded from '@mui/icons-material/SearchRounded';
 import Table from '@mui/material/Table';
 import TableBody from '@mui/material/TableBody';
 import TableCell from '@mui/material/TableCell';
@@ -81,7 +83,7 @@ const sideLabel = (round, fallback) => {
 
 const rowStatus = (round) => (round.voided ? STATUS_CHIP.VOIDED : STATUS_CHIP.ACTIVE);
 
-/** Texto en el que busca el buscador del topbar (solo las rondas de la página cargada). */
+/** Texto en el que busca el buscador (solo las rondas de la página cargada). */
 const haystack = (round, fallback) =>
   [
     round.id,
@@ -158,12 +160,11 @@ function RoundDetails({ round, region, onEdit, onVoid, onResend, onFixPhone }) {
       <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center', mb: 1.5 }}>
         <Chip size="small" variant="outlined" label={regionOfRound.label} />
         <Chip size="small" variant="outlined" label={`Moneda: ${currencyLabel(round)}`} data-testid="round-currency" />
-        {round.revision != null && <Chip size="small" variant="outlined" label={`Revisión ${round.revision}`} data-testid="round-revision" />}
         {round.editedAt && <Chip size="small" color="warning" variant="outlined" label={`Editada ${formatDateTime(round.editedAt)}`} />}
         <Chip
           size="small"
           variant="outlined"
-          label={`ID ${round.id}`}
+          label={`Ronda #${shortId(round.id)}`}
           title={round.id}
           sx={{ maxWidth: '100%', '& .MuiChip-label': { overflow: 'hidden', textOverflow: 'ellipsis' } }}
         />
@@ -371,7 +372,7 @@ function SkeletonRows() {
  * jugadas reenviar los mensajes fallidos o corregir un teléfono.
  *
  *  - `filters` = { region: 'ALL' | 'RD' | 'CUBA', currency: 'ALL' | 'USD' | 'CUP', voided: boolean }
- *  - `query` (el buscador del topbar) filtra solo las rondas de la página cargada.
+ *  - `query` (el buscador; `onQueryChange` avisa lo escrito) filtra solo las rondas de la página cargada.
  */
 export default function HistoryTable({
   rounds,
@@ -387,6 +388,7 @@ export default function HistoryTable({
   onPageChange,
   onPageSizeChange,
   query = '',
+  onQueryChange,
   onEdit,
   onVoid,
   onResend,
@@ -410,10 +412,18 @@ export default function HistoryTable({
 
   return (
     <Box id="historial" component="section" aria-labelledby="historial-title" sx={{ scrollMarginTop: 24 }}>
-      <Stack direction="row" sx={{ alignItems: 'baseline', justifyContent: 'space-between', flexWrap: 'wrap', columnGap: 2, mb: 1.5 }}>
+      <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', columnGap: 2, mb: 1.5 }}>
         <Typography id="historial-title" variant="h5" component="h2">
           Historial de Apuestas
         </Typography>
+        <InputBase
+          value={query}
+          onChange={(e) => onQueryChange?.(e.target.value)}
+          placeholder="Buscar nombre o teléfono…"
+          slotProps={{ input: { 'aria-label': 'Buscar en el historial' } }}
+          startAdornment={<SearchRounded sx={{ mr: 1, fontSize: 20, color: 'text.secondary' }} />}
+          sx={{ order: 3, flex: { xs: '1 0 100%', sm: '0 1 260px' }, ml: { sm: 'auto' }, mt: { xs: 1.25, sm: 0 }, height: 40, px: 1.75, borderRadius: 999, fontSize: '0.875rem', backgroundColor: alpha('#FFFFFF', 0.045), border: `1px solid ${alpha('#FFFFFF', 0.09)}` }}
+        />
         {!loading && !error && (
           <Typography variant="body2" data-testid="history-total" sx={{ color: 'text.secondary' }}>
             {filters.voided ? plural(total, 'ronda anulada', 'rondas anuladas') : plural(total, 'ronda', 'rondas')}
@@ -422,7 +432,7 @@ export default function HistoryTable({
       </Stack>
 
       {/* Filtros */}
-      <Stack direction="row" useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', columnGap: 2.5, rowGap: 1.25, mb: 2 }}>
+      <Stack direction="row" useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', columnGap: 1.5, rowGap: 1.25, mb: 2 }}>
         <FilterGroup label="Región" value={filters.region} options={REGION_FILTERS} onChange={(value) => onFiltersChange({ region: value })} />
         <FilterGroup label="Moneda" value={filters.currency} options={CURRENCY_FILTERS} onChange={(value) => onFiltersChange({ currency: value })} />
         <FormControlLabel

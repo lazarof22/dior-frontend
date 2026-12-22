@@ -214,14 +214,16 @@ function EditorWorkspace({ round, onReload }) {
       {step === 0 && alertNode}
 
       {/* El editor sigue montado (oculto) en el paso 2: al "Volver a editar" conserva todo lo escrito */}
-      <GlassCard elevation={0} sx={{ p: { xs: 2, sm: 3 }, display: step === 0 ? 'block' : 'none' }}>
+      {/* overflow: clip recorta igual que hidden, pero deja que el pie del formulario se fije a la pantalla */}
+      <GlassCard elevation={0} sx={{ p: { xs: 2, sm: 3 }, overflow: 'clip', display: step === 0 ? 'block' : 'none' }}>
         <RoundForm
+          footerSx={{ bottom: 0, mx: { xs: -2, sm: -3 }, mb: { xs: -2, sm: -3 }, px: { xs: 2, sm: 3 } }}
           region={region}
           onRegionChange={setRegionCode}
           initial={initial}
           title="Apostadores de la ronda"
           subtitle="Corrige la región, la moneda y el cambio, el color ganador o los apostadores (puedes agregar y quitar) y mira la vista previa antes de guardar."
-          submitLabel="Vista previa de la edición"
+          submitLabel="Vista previa"
           submitIcon={<VisibilityRounded />}
           describeError={(error) => describeSaveError(error).message}
           onSubmit={handlePreview}
@@ -254,7 +256,7 @@ function EditorWorkspace({ round, onReload }) {
 /**
  * Pantalla "Editar ronda" (/rondas/:id/editar), en dos pasos:
  *   1. el mismo editor de "Crear apuesta", precargado con la ronda (región, moneda, cambio, ganador y todos los
- *      apostadores, con agregar y quitar) → "Vista previa de la edición" (POST …/edit/preview, no guarda nada);
+ *      apostadores, con agregar y quitar) → "Vista previa" (POST …/edit/preview, no guarda nada);
  *   2. la vista previa (banco antes → después, a quién se reenvía WhatsApp y por qué) y la confirmación
  *      explícita → "Confirmar edición" (PUT con `expectedRevision`).
  */
@@ -277,7 +279,6 @@ export default function EditRoundPage({ id }) {
         {round && (
           <Stack direction="row" spacing={1} useFlexGap sx={{ mt: 1.25, flexWrap: 'wrap' }}>
             <Chip size="small" variant="outlined" label={`Moneda: ${currencyLabel(round)}`} />
-            {round.revision != null && <Chip size="small" variant="outlined" label={`Revisión ${round.revision}`} data-testid="edit-revision" />}
             <Chip size="small" variant="outlined" label={`Creada ${formatDateTime(round.date)}`} />
             {round.editedAt && <Chip size="small" color="warning" variant="outlined" label={`Editada ${formatDateTime(round.editedAt)}`} />}
           </Stack>

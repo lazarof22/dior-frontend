@@ -1,32 +1,23 @@
-import { useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import ButtonBase from '@mui/material/ButtonBase';
-import Collapse from '@mui/material/Collapse';
 import Skeleton from '@mui/material/Skeleton';
 import Stack from '@mui/material/Stack';
-import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
 import AddCircleRounded from '@mui/icons-material/AddCircleRounded';
-import AddRounded from '@mui/icons-material/AddRounded';
 import ArrowOutwardRounded from '@mui/icons-material/ArrowOutwardRounded';
-import RemoveRounded from '@mui/icons-material/RemoveRounded';
-import DiorLogo from '@/components/common/DiorLogo';
 import GlassCard from '@/components/common/GlassCard';
 import { CURRENCIES } from '@/config/app';
 import { colors } from '@/theme/palette';
 import { formatMoney } from '@/utils/format';
 
 /**
- * Tarjeta derecha de la imagen: logotipo, "Monto Total Movido" y los dos botones de apuesta.
+ * Tarjeta derecha de la imagen: "Monto Total Movido" y los dos botones de apuesta.
  * Los botones abren el diálogo "Crear Apuesta" con el primer apostador ya en ese lado.
  * `moved` = { USD, CUP } viene del resumen del banco (GET /api/bank/summary): siempre las dos cifras,
  * nunca sumadas entre sí.
  */
 export default function BetSummaryCard({ region, moved, loading, onBet }) {
-  const [collapsed, setCollapsed] = useState(false);
-
   return (
     <GlassCard
       elevation={0}
@@ -38,14 +29,9 @@ export default function BetSummaryCard({ region, moved, loading, onBet }) {
         ].join(', '),
       }}
     >
-      <Collapse in={!collapsed} timeout={350}>
-        <Box sx={{ display: 'grid', placeItems: 'center', pt: 8, pb: 7 }}>
-          <DiorLogo size="xl" />
-        </Box>
-      </Collapse>
 
-      <Box sx={{ p: 3, pt: collapsed ? 3 : 1 }}>
-        <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 2.5 }}>
+      <Box sx={{ p: 3, pt: 3 }}>
+        <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
           <Stack direction="row" spacing={1} sx={{ alignItems: 'center', minWidth: 0 }}>
             <AddCircleRounded sx={{ color: '#FFFFFF' }} />
             <Typography noWrap sx={{ fontSize: 14, fontWeight: 600 }}>
@@ -53,25 +39,6 @@ export default function BetSummaryCard({ region, moved, loading, onBet }) {
             </Typography>
           </Stack>
 
-          <Tooltip title={collapsed ? 'Mostrar logotipo' : 'Ocultar logotipo'}>
-            <ButtonBase
-              onClick={() => setCollapsed((c) => !c)}
-              aria-label={collapsed ? 'Mostrar logotipo' : 'Ocultar logotipo'}
-              aria-expanded={!collapsed}
-              sx={{
-                width: 46,
-                height: 26,
-                borderRadius: 13,
-                color: '#04211C',
-                backgroundColor: alpha(colors.mintSoft, 0.92),
-                boxShadow: `0 0 18px ${alpha(colors.mint, 0.45)}`,
-                transition: 'transform .15s ease, background-color .2s',
-                '&:hover': { backgroundColor: colors.mintSoft, transform: 'scale(1.05)' },
-              }}
-            >
-              {collapsed ? <AddRounded sx={{ fontSize: 20 }} /> : <RemoveRounded sx={{ fontSize: 20 }} />}
-            </ButtonBase>
-          </Tooltip>
         </Stack>
 
         <Typography variant="h5" component="p" sx={{ lineHeight: 1.3 }}>

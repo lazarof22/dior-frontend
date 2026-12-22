@@ -7,7 +7,6 @@ import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
 import Divider from '@mui/material/Divider';
 import IconButton from '@mui/material/IconButton';
-import InputBase from '@mui/material/InputBase';
 import ListItemIcon from '@mui/material/ListItemIcon';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
@@ -22,12 +21,10 @@ import KeyboardArrowDownRounded from '@mui/icons-material/KeyboardArrowDownRound
 import LogoutRounded from '@mui/icons-material/LogoutRounded';
 import MenuRounded from '@mui/icons-material/MenuRounded';
 import NotificationsNoneRounded from '@mui/icons-material/NotificationsNoneRounded';
-import SearchRounded from '@mui/icons-material/SearchRounded';
 import DiorLogo from '@/components/common/DiorLogo';
 import { useAuth } from '@/context/AuthContext';
 import { useBank } from '@/context/BankContext';
 import { useNotifications } from '@/context/NotificationsContext';
-import useCountUp from '@/hooks/useCountUp';
 import { BANK_LABEL } from '@/config/app';
 import { colors } from '@/theme/palette';
 import { formatMoney, initials, timeAgo } from '@/utils/format';
@@ -54,14 +51,13 @@ const glassPill = {
  * Barra superior persistente (Readme §3.2):
  *  - logotipo DIOR a la izquierda (+ botón "Crear Apuesta")
  *  - a la derecha, píldora de alto contraste con el banco acumulado en tiempo real (USD y CUP)
- *  - campana de notificaciones, menú del operador y buscador
+ *  - campana de notificaciones y menú del operador
+ *  - si no entra todo en una fila (menos de `lg`), el banco y "Crear Apuesta" bajan juntos a la segunda
  */
-export default function TopbarDIOR({ onMenu, showMenuButton = false, onCreate, search, onSearch }) {
+export default function TopbarDIOR({ onMenu, showMenuButton = false, onCreate }) {
   const { operator, logout } = useAuth();
   const { balances, loading } = useBank();
   const { items, unread, markAllRead } = useNotifications();
-  const animatedUSD = useCountUp(balances?.USD);
-  const animatedCUP = useCountUp(balances?.CUP);
   const waiting = loading && balances == null;
 
   const [bellAnchor, setBellAnchor] = useState(null);
@@ -105,9 +101,10 @@ export default function TopbarDIOR({ onMenu, showMenuButton = false, onCreate, s
               <AddRounded sx={{ fontSize: 18 }} />
             </Box>
           }
-          sx={{ height: 46, pl: 3, pr: 1.5 }}
+          sx={{ height: 46, pl: { xs: 1.75, sm: 3 }, pr: { xs: 1, sm: 1.5 }, order: { xs: 12, lg: 0 }, '& .MuiButton-endIcon': { ml: { xs: 0.75, sm: 1 } } }}
         >
-          Crear Apuesta
+          <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>Crear Apuesta</Box>
+          <Box component="span" sx={{ display: { sm: 'none' } }}>Crear</Box>
         </Button>
 
         <Box sx={{ flexGrow: 1 }} />
@@ -120,8 +117,11 @@ export default function TopbarDIOR({ onMenu, showMenuButton = false, onCreate, s
           sx={{
             ...glassPill,
             gap: 1.5,
-            pl: 2,
-            pr: 2.5,
+            pl: { xs: 1.75, sm: 2 },
+            pr: { xs: 1.5, sm: 2.5 },
+            order: { xs: 11, lg: 0 },
+            flex: { xs: '1 1 60%', lg: 'none' },
+            minWidth: 0,
             backgroundColor: alpha(colors.mint, 0.1),
             border: `1px solid ${alpha(colors.mint, 0.55)}`,
             boxShadow: `0 0 0 4px ${alpha(colors.mint, 0.06)}, 0 12px 32px -14px ${alpha(colors.mint, 0.6)}`,
@@ -129,6 +129,7 @@ export default function TopbarDIOR({ onMenu, showMenuButton = false, onCreate, s
         >
           <Box
             sx={{
+              display: { xs: 'none', sm: 'block' },
               width: 9,
               height: 9,
               flexShrink: 0,
@@ -153,12 +154,12 @@ export default function TopbarDIOR({ onMenu, showMenuButton = false, onCreate, s
             </Typography>
             {/* Dos contadores: USD y CUP */}
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
-              <Typography sx={{ fontSize: 17, fontWeight: 800, lineHeight: 1.25, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
-                {waiting ? <Skeleton width={72} sx={{ display: 'inline-block' }} /> : formatMoney(animatedUSD)}
+              <Typography sx={{ fontSize: { xs: 13.5, sm: 17 }, fontWeight: 800, lineHeight: 1.25, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                {waiting ? <Skeleton width={72} sx={{ display: 'inline-block' }} /> : formatMoney(balances?.USD ?? 0)}
               </Typography>
               <Box component="span" aria-hidden sx={{ width: '1px', alignSelf: 'stretch', my: 0.5, backgroundColor: alpha(colors.mint, 0.4) }} />
-              <Typography sx={{ fontSize: 17, fontWeight: 800, lineHeight: 1.25, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
-                {waiting ? <Skeleton width={84} sx={{ display: 'inline-block' }} /> : formatMoney(animatedCUP, 'CUP')}
+              <Typography sx={{ fontSize: { xs: 13.5, sm: 17 }, fontWeight: 800, lineHeight: 1.25, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                {waiting ? <Skeleton width={84} sx={{ display: 'inline-block' }} /> : formatMoney(balances?.CUP ?? 0, 'CUP')}
               </Typography>
             </Box>
           </Box>
@@ -253,26 +254,6 @@ export default function TopbarDIOR({ onMenu, showMenuButton = false, onCreate, s
             Cerrar sesión
           </MenuItem>
         </Menu>
-
-        {/* Buscador: filtra las rondas de la página del historial que se está viendo (solo en el dashboard) */}
-        {onSearch && (
-          <InputBase
-            value={search}
-            onChange={(e) => onSearch?.(e.target.value)}
-            placeholder="Buscar en el historial…"
-            slotProps={{ input: { 'aria-label': 'Buscar en el historial' } }}
-            endAdornment={<SearchRounded sx={{ color: 'text.secondary' }} />}
-            sx={{
-              ...glassPill,
-              order: { xs: 99, lg: 0 },
-              flexBasis: { xs: '100%', lg: 'auto' },
-              width: { lg: 250 },
-              pr: 1.75,
-              fontSize: '0.9rem',
-              '&.Mui-focused': { borderColor: alpha(colors.mint, 0.6), boxShadow: `0 0 0 4px ${alpha(colors.mint, 0.12)}` },
-            }}
-          />
-        )}
       </Toolbar>
     </AppBar>
   );

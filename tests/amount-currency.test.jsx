@@ -14,7 +14,7 @@ const row = (index) => within(screen.getByRole('group', { name: `Apostador ${ind
 const rateField = () => screen.queryByLabelText(/Cambio \(CUP por 1 USD\)/);
 
 async function fillRow(user, index, { name, phone, amount, currency }) {
-  await user.type(row(index).getByLabelText('Nombre'), name);
+  await user.type(row(index).getByLabelText(/Nombre/), name);
   await user.type(row(index).getByLabelText('Teléfono WhatsApp'), phone);
   if (currency) await pickCurrency(user, index, currency);
   await user.type(row(index).getByLabelText('Monto'), amount);
@@ -64,7 +64,7 @@ describe('moneda de cada monto en el formulario', () => {
 
     await user.type(rateField(), '400');
     expect(row(1).getByText('≈ 8,000.00 CUP')).toBeTruthy();
-    expect(screen.getByText('Total apostado: $20.00 + 5,000.00 CUP ≈ 13,000.00 CUP')).toBeTruthy();
+    expect(screen.getByText('Total: $20.00 + 5,000.00 CUP ≈ 13,000.00 CUP')).toBeTruthy();
     await submit(user);
     expect(onSubmit.mock.calls[0][0]).toMatchObject({
       currency: 'CUP',

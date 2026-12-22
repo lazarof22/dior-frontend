@@ -41,7 +41,7 @@ export default function AppLayout() {
   }, [isDesktop]);
 
   const outletContext = useMemo(
-    () => ({ search, createOpen: create.open, createSide: create.side, openCreate, closeCreate }),
+    () => ({ search, onSearch: setSearch, createOpen: create.open, createSide: create.side, openCreate, closeCreate }),
     [search, create, openCreate, closeCreate],
   );
 
@@ -60,10 +60,10 @@ export default function AppLayout() {
               p: { xs: 2, md: 3 },
             }}
           >
-            {isDesktop && <Sidebar onCreate={() => openCreate()} />}
+            {isDesktop && <Sidebar />}
 
             <Drawer open={drawerOpen && !isDesktop} onClose={() => setDrawerOpen(false)}>
-              <Sidebar variant="drawer" onCreate={() => openCreate()} onNavigate={() => setDrawerOpen(false)} />
+              <Sidebar variant="drawer" onNavigate={() => setDrawerOpen(false)} />
             </Drawer>
 
             <Box component="main" sx={{ flex: 1, minWidth: 0 }}>
@@ -71,8 +71,6 @@ export default function AppLayout() {
                 showMenuButton={!isDesktop}
                 onMenu={() => setDrawerOpen(true)}
                 onCreate={() => openCreate()}
-                search={search}
-                onSearch={onDashboard ? setSearch : undefined}
               />
               <Outlet context={outletContext} />
             </Box>

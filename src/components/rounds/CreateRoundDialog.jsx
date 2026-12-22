@@ -45,11 +45,12 @@ export default function CreateRoundDialog({ open, onClose, region, initialSide =
     if (!distributing) onClose();
   };
 
+  const showResults = () => resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
   const handleCalculated = (next) => {
+    if (result) showResults(); // recalcular sin cambios: la lista ya está desplegada
     setResult(next);
     setError(null);
-    // Espera a que el Collapse monte la lista y lleva la vista hasta ella
-    setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 280);
   };
 
   const handleDistribute = async (photo) => {
@@ -128,8 +129,9 @@ export default function CreateRoundDialog({ open, onClose, region, initialSide =
           onChange={() => result && setResult(null)} // si editan el formulario, el cálculo anterior queda obsoleto
         />
 
-        <Collapse in={Boolean(result)} timeout={400} unmountOnExit>
-          <Box ref={resultsRef} sx={{ pt: 3, scrollMarginTop: 16 }}>
+        {/* onEntered: mientras se despliega, el navegador descarta el desplazamiento */}
+        <Collapse in={Boolean(result)} timeout={400} unmountOnExit onEntered={showResults}>
+          <Box ref={resultsRef} sx={{ pt: 5.5, scrollMarginTop: '-20px' }}>
             {result && (
               <ResultsPreview
                 calculation={result.calculation}

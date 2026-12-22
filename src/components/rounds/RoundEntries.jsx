@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
@@ -81,6 +82,7 @@ export default function RoundEntries({ round, region, onResend, onFixPhone }) {
   const canResend = Boolean(onResend) && !round.voided;
   const canFix = Boolean(onFixPhone) && !round.voided;
   const failed = useMemo(() => operations.filter((op) => whatsappState(op).key === 'FAILED').length, [operations]);
+  const invalidPhones = useMemo(() => operations.filter((op) => op.whatsappError === 'invalid_phone').length, [operations]);
   const resend = async (...args) => {
     setResending(true);
     try {
@@ -110,6 +112,12 @@ export default function RoundEntries({ round, region, onResend, onFixPhone }) {
         </Stack>
       </Stack>
 
+      {canFix && invalidPhones > 0 && (
+        <Alert severity="warning" variant="outlined" icon={false} data-testid="invalid-phones" sx={{ mb: 1, py: 0 }}>
+          {plural(invalidPhones, 'jugada', 'jugadas')} con teléfono inválido: sin corregirlo no reciben su mensaje. Toca el lápiz para hacerlo.
+        </Alert>
+      )}
+
       <List disablePadding aria-label={`Jugadas de la ronda ${round.id}`} sx={{ display: 'grid', gap: 0.75, gridTemplateColumns: 'minmax(0, 1fr)' }}>
         {visible.map((op) => {
           const wa = whatsappState(op);
@@ -125,8 +133,8 @@ export default function RoundEntries({ round, region, onResend, onFixPhone }) {
                 rowGap: 0.75,
                 minWidth: 0,
                 px: 1.5,
-                py: 1,
-                gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'minmax(0, 1.1fr) minmax(0, 1fr) auto' },
+                py: 0.75,
+                gridTemplateColumns: { xs: 'minmax(0, 1fr) auto', sm: 'minmax(0, 1.2fr) minmax(0, 0.9fr) auto' },
                 borderRadius: '14px',
                 backgroundColor: alpha('#FFFFFF', 0.03),
                 border: `1px solid ${alpha(op.won ? colors.green : colors.red, 0.14)}`,
@@ -142,7 +150,7 @@ export default function RoundEntries({ round, region, onResend, onFixPhone }) {
                 </Stack>
                 <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', minWidth: 0 }}>
                   <Typography variant="caption" noWrap sx={{ color: 'text.secondary' }}>
-                    {op.phone} · {region.sideLabels[op.side] ?? op.side}
+                    {op.phone}<Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}> · {region.sideLabels[op.side] ?? op.side}</Box>
                   </Typography>
                   {canFix && op.whatsappStatus !== 'SENT' && (
                     <Tooltip title="Corregir teléfono">
@@ -172,7 +180,7 @@ export default function RoundEntries({ round, region, onResend, onFixPhone }) {
               </Box>
 
               {/* Resultado y mensaje */}
-              <Stack spacing={0.75} sx={{ alignItems: { xs: 'flex-start', sm: 'flex-end' } }}>
+              <Stack spacing={0.75} sx={{ alignItems: 'flex-end', gridRow: { xs: '1 / span 2', sm: 'auto' }, gridColumn: { xs: 2, sm: 'auto' } }}>
                 <Chip
                   size="small"
                   label={op.won ? `GANÓ ${formatSigned(op.net, '+', currency)}` : `PERDIÓ ${formatSigned(op.loss, '-', currency)}`}
@@ -183,15 +191,8 @@ export default function RoundEntries({ round, region, onResend, onFixPhone }) {
                     backgroundColor: alpha(op.won ? colors.green : colors.red, 0.16),
                   }}
                 />
-                <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: 'wrap', justifyContent: { sm: 'flex-end' } }}>
-                  <Chip
-                    size="small"
-                    variant="outlined"
-                    label={`Mensaje: ${MESSAGE_TYPE_LABEL[op.whatsappType] ?? op.whatsappType}`}
-                    icon={op.virado ? <SwapHorizRounded /> : undefined}
-                    color={op.virado ? 'warning' : 'default'}
-                    sx={{ height: 22 }}
-                  />
+                <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                  {op.virado && <Chip size="small" variant="outlined" label={MESSAGE_TYPE_LABEL[op.whatsappType] ?? op.whatsappType} icon={<SwapHorizRounded />} color="warning" sx={{ height: 22 }} />}
                   <Chip
                     size="small"
                     variant="outlined"
@@ -204,8 +205,8 @@ export default function RoundEntries({ round, region, onResend, onFixPhone }) {
                 </Stack>
               </Stack>
 
-              {/* Por qué no recibió su mensaje (lo cancelado al anular ya lo dice la etiqueta) */}
-              {op.whatsappError && wa.key !== 'CANCELED' && (
+              {/* Por qué no recibió su mensaje (la etiqueta ya dice lo cancelado; el aviso de arriba, los teléfonos inválidos) */}
+              {op.whatsappError && wa.key !== 'CANCELED' && op.whatsappError !== 'invalid_phone' && (
                 <Stack direction="row" useFlexGap sx={{ gridColumn: '1 / -1', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', columnGap: 1.5 }}>
                   <Typography variant="caption" sx={{ flex: '1 1 200px', minWidth: 0, color: wa.key === 'NONE' ? 'text.secondary' : colors.redSoft, overflowWrap: 'anywhere' }}>
                     {describeWhatsappError(op.whatsappError)}

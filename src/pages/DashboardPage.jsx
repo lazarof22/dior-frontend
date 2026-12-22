@@ -35,7 +35,7 @@ import { REGION_LIST, REGIONS } from '@/utils/regions';
  * (GET /api/rounds/history) desde donde se edita o se anula cada ronda.
  */
 export default function DashboardPage() {
-  const { search, createOpen, createSide, openCreate, closeCreate } = useOutletContext();
+  const { search, onSearch, createOpen, createSide, openCreate, closeCreate } = useOutletContext();
   const { refresh: refreshBank, moved, loading: bankLoading } = useBank();
   const { push } = useNotifications();
   const navigate = useNavigate();
@@ -171,8 +171,8 @@ export default function DashboardPage() {
     >
       {/* Columna principal */}
       <Fade in appear timeout={500}>
-        <Stack spacing={5} sx={{ minWidth: 0 }}>
-          <Stack spacing={3}>
+        <Stack spacing={3.5} sx={{ minWidth: 0 }}>
+          <Stack spacing={2}>
             <Stack
               direction="row"
               sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 2 }}
@@ -242,6 +242,7 @@ export default function DashboardPage() {
             onPageChange={setPage}
             onPageSizeChange={setPageSize}
             query={search}
+            onQueryChange={onSearch}
             onEdit={handleEdit}
             onVoid={(round) => setVoidState({ open: true, round })}
             onResend={handleResend}

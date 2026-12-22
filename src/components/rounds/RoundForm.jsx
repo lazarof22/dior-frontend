@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -18,6 +18,7 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
+import { colors } from '@/theme/palette';
 import AddRounded from '@mui/icons-material/AddRounded';
 import CalculateRounded from '@mui/icons-material/CalculateRounded';
 import DeleteOutlineRounded from '@mui/icons-material/DeleteOutlineRounded';
@@ -68,7 +69,7 @@ const validateRow = (row, region) => {
  * ayuda visual: la cifra oficial la calcula el backend.
  * Si el mismo teléfono apuesta a los dos lados, la fila lleva la etiqueta "Se vira (Ambos bandos)".
  */
-function BettorRow({ index, row, region, cup, virado, errors, showErrors, canRemove, disabled, onChange, onRemove }) {
+function BettorRow({ index, row, region, cup, virado, errors, showErrors, canRemove, disabled, autoFocus, onChange, onRemove }) {
   const err = (key) => (showErrors ? errors[key] : undefined);
   const conversion = cup != null ? `≈ ${formatMoney(cup, 'CUP')}` : undefined;
 
@@ -78,15 +79,17 @@ function BettorRow({ index, row, region, cup, virado, errors, showErrors, canRem
       aria-label={`Apostador ${index + 1}`}
       sx={{
         display: 'grid',
-        gap: 1.5,
-        p: 2,
+        gap: { xs: 1.25, md: 1.5 },
+        p: { xs: 1.5, md: 1.5 },
         alignItems: 'start',
+        // Al saltar de campo en campo, el pie fijo no debe tapar el que se está escribiendo
+        '& input': { scrollMarginBlock: '32px 170px' },
         borderRadius: '20px',
         backgroundColor: alpha('#FFFFFF', 0.03),
         border: `1px solid ${alpha('#FFFFFF', 0.07)}`,
         gridTemplateColumns: {
-          xs: '1fr',
-          sm: 'repeat(2, minmax(0, 1fr))',
+          // en el teléfono: nombre y monto arriba, teléfono debajo a todo el ancho
+          xs: 'repeat(2, minmax(0, 1fr))',
           // el monto lleva debajo la conversión a CUP: necesita algo más de ancho
           md: 'minmax(0,1.05fr) minmax(0,1.2fr) minmax(0,1.05fr) auto',
         },
@@ -94,14 +97,15 @@ function BettorRow({ index, row, region, cup, virado, errors, showErrors, canRem
     >
       <Typography
         variant="overline"
-        sx={{ display: { md: 'none' }, gridColumn: '1 / -1', color: 'text.secondary', lineHeight: 1 }}
+        sx={{ display: 'none' }}
       >
         Apostador #{index + 1}
       </Typography>
 
       <TextField
-        label="Nombre"
+        label={`${index + 1}. Nombre`}
         size="small"
+        autoFocus={autoFocus}
         value={row.name}
         disabled={disabled}
         onChange={(e) => onChange({ name: e.target.value })}
@@ -121,6 +125,7 @@ function BettorRow({ index, row, region, cup, virado, errors, showErrors, canRem
 
       <PhoneField
         size="small"
+        sx={{ order: { xs: 1, md: 0 }, gridColumn: { xs: '1 / -1', md: 'auto' } }}
         value={rowPhone(row, region.code)}
         disabled={disabled}
         countryLabel={`País del teléfono del apostador ${index + 1}`}
@@ -156,8 +161,8 @@ function BettorRow({ index, row, region, cup, virado, errors, showErrors, canRem
         }}
       />
 
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: { xs: 'space-between', md: 'flex-end' } }}>
-        <SideSelector value={row.side} onChange={(side) => onChange({ side })} region={region} disabled={disabled} />
+      <Stack direction="row" spacing={0.5} sx={{ order: { xs: 2, md: 0 }, gridColumn: { xs: '1 / -1', md: 'auto' }, alignItems: 'center', justifyContent: { xs: 'space-between', md: 'flex-end' } }}>
+        <SideSelector value={row.side} onChange={(side) => onChange({ side })} region={region} disabled={disabled} orientation="horizontal" sx={{ flex: { xs: 1, md: 'none' }, '& .MuiToggleButton-root': { flex: { xs: 1, md: 'none' }, height: 40, px: 1.25 } }} />
         <Tooltip title={canRemove ? 'Quitar apostador' : 'Debe haber al menos un apostador'}>
           <span>
             <IconButton
@@ -173,7 +178,7 @@ function BettorRow({ index, row, region, cup, virado, errors, showErrors, canRem
       </Stack>
 
       {virado && (
-        <Box sx={{ gridColumn: '1 / -1' }}>
+        <Box sx={{ order: 3, gridColumn: '1 / -1' }}>
           <Chip size="small" color="warning" variant="outlined" icon={<SwapHorizRounded />} label={VIRADO_LABEL} />
         </Box>
       )}
@@ -193,6 +198,8 @@ function BettorRow({ index, row, region, cup, virado, errors, showErrors, canRem
  *    lanzar un error: el formulario lo muestra con `describeError`.
  *  - `onChange()` avisa que el formulario cambió → los resultados anteriores quedan obsoletos.
  *  - `onRegionChange` (solo en edición) añade el selector de región.
+ *  - Los totales, el color ganador y el botón van en un pie fijo. Sus márgenes son los de un DialogContent;
+ *    `footerSx` los ajusta cuando el formulario vive en otro contenedor.
  */
 export default function RoundForm({
   region,
@@ -207,6 +214,7 @@ export default function RoundForm({
   describeError,
   onSubmit,
   onChange,
+  footerSx,
 }) {
   const [rows, setRows] = useState(() =>
     initial?.rows?.length
@@ -216,7 +224,16 @@ export default function RoundForm({
   const [winner, setWinner] = useState(initial?.winner ?? '');
   const [chosenCurrency, setChosenCurrency] = useState(initial?.currency ?? DEFAULT_CURRENCY);
   const [rate, setRate] = useState(() => initial?.rate ?? (initial?.currency === 'CUP' ? readLastRate() : ''));
-  const [submitted, setSubmitted] = useState(false);
+  const [attempts, setAttempts] = useState(0); // veces que se pulsó calcular con lo que hay escrito
+  const submitted = attempts > 0;
+  const [addedId, setAddedId] = useState(null); // la fila recién agregada recibe el cursor
+  const formRef = useRef(null);
+
+  // El botón está siempre a la vista, pero el dato que falta puede no estarlo: se lleva al operador hasta él
+  useEffect(() => {
+    if (attempts) formRef.current?.querySelector('input[aria-invalid="true"]:not([aria-hidden])')?.focus();
+  }, [attempts]);
+
   const [loading, setLoading] = useState(false);
   const [apiError, setApiError] = useState(null);
 
@@ -268,10 +285,10 @@ export default function RoundForm({
     touch();
   };
   const addRow = () => {
-    setRows((rs) => {
-      const last = rs[rs.length - 1];
-      return [...rs, newRow(opposite(last?.side ?? 'AZUL'), last ? { currency: last.currency } : {})];
-    });
+    const last = rows[rows.length - 1];
+    const added = newRow(opposite(last?.side ?? 'AZUL'), last ? { currency: last.currency } : {});
+    setRows((rs) => [...rs, added]);
+    setAddedId(added.id);
     touch();
   };
   const removeRow = (id) => {
@@ -289,7 +306,7 @@ export default function RoundForm({
   const emptySide = SIDE_KEYS.find((side) => totals.count[side] === 0);
 
   const handleSubmit = async () => {
-    setSubmitted(true);
+    setAttempts((n) => n + 1);
     setApiError(null);
     const hasRowErrors = Object.values(rowErrors).some((e) => Object.keys(e).length > 0);
     if (hasRowErrors || !winner || (needsRate && !rateParsed.ok)) return;
@@ -323,7 +340,8 @@ export default function RoundForm({
   const busy = disabled || loading;
 
   return (
-    <Stack spacing={2.5}>
+    // useFlexGap: el pie usa márgenes propios para llegar a los bordes
+    <Stack ref={formRef} spacing={2.5} useFlexGap>
       {loading && <LinearProgress aria-label="Calculando ronda" />}
 
       <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap' }}>
@@ -445,6 +463,7 @@ export default function RoundForm({
             showErrors={submitted}
             canRemove={rows.length > 1}
             disabled={busy}
+            autoFocus={row.id === addedId}
             onChange={(patch) => updateRow(row.id, patch)}
             onRemove={() => removeRow(row.id)}
           />
@@ -463,44 +482,74 @@ export default function RoundForm({
         </Button>
       </Box>
 
-      {/* Totales en vivo de lo escrito; si hay dólares que convertir y el cambio es válido, también el total en CUP */}
-      <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-        <Chip
-          label={`Total apostado: ${totals.all}${needsRate && rateParsed.ok ? ` ≈ ${formatMoney(totals.cup, 'CUP')}` : ''}`}
-          sx={{ fontWeight: 700 }}
-        />
-        {SIDE_KEYS.map((side) => (
-          <Chip
-            key={side}
-            variant="outlined"
-            icon={<SideDot side={side} size={9} />}
-            label={`${region.sideLabels[side]}: ${totals[side]} · ${totals.count[side]}`}
-          />
-        ))}
-      </Stack>
-
       {emptySide && (
         <Alert severity="info" variant="outlined">
           Nadie apostó por <strong>{region.sideLabels[emptySide]}</strong>. Puedes calcular igualmente, pero no habrá contrapartida.
         </Alert>
       )}
 
+      {/* Pie fijo: con muchos apostadores, el total y el botón no se pierden al bajar */}
+      <Box
+        data-testid="form-footer"
+        sx={[
+          {
+            position: 'sticky',
+            bottom: '-20px',
+            zIndex: 3,
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: 1.25,
+            mx: -3,
+            mb: '-20px',
+            px: 3,
+            py: 1.75,
+            backgroundColor: '#0E1A20',
+            borderTop: `1px solid ${alpha(colors.mint, 0.22)}`,
+            boxShadow: `0 -18px 30px -18px ${alpha('#000000', 0.7)}`,
+          },
+          footerSx,
+        ]}
+      >
+        {apiError && <Alert severity="error" sx={{ width: '100%' }}>{apiError}</Alert>}
+      {/* Totales en vivo de lo escrito; si hay dólares que convertir y el cambio es válido, también el total en CUP */}
+      <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+        <Chip
+          label={`Total: ${totals.all}${needsRate && rateParsed.ok ? ` ≈ ${formatMoney(totals.cup, 'CUP')}` : ''}`}
+          sx={{ maxWidth: '100%', height: 'auto', minHeight: 32, fontWeight: 700, '& .MuiChip-label': { py: 0.5, whiteSpace: 'normal' } }}
+        />
+        {SIDE_KEYS.map((side) => (
+          <Chip
+            key={side}
+            variant="outlined"
+            icon={<SideDot side={side} size={9} />}
+            label={`${totals[side]} · ${totals.count[side]}`}
+            title={region.sideLabels[side]}
+            aria-label={`${region.sideLabels[side]}: ${totals[side]} · ${totals.count[side]}`}
+          />
+        ))}
+      </Stack>
+
       {/* Ganador + calcular */}
       <Stack
-        direction={{ xs: 'column', sm: 'row' }}
-        spacing={2}
+        direction="row"
+        spacing={1.5}
         sx={{
-          alignItems: { xs: 'stretch', sm: 'flex-start' },
-          pt: 2.5,
-          borderTop: `1px solid ${alpha('#FFFFFF', 0.08)}`,
+          alignItems: 'flex-start', ml: { md: 'auto' }, width: { xs: '100%', md: 'auto' },
         }}
       >
-        <FormControl size="small" sx={{ minWidth: 240 }} error={submitted && !winner} disabled={busy}>
+        <FormControl size="small" sx={{ minWidth: { xs: 0, sm: 172 }, flex: { xs: 1, md: 'none' } }} error={submitted && !winner} disabled={busy}>
           <InputLabel id="winner-label">Color ganador</InputLabel>
           <Select
             labelId="winner-label"
             label="Color ganador"
             value={winner}
+            renderValue={(side) => (
+              <Box component="span" sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                <SideDot side={side} size={9} sx={{ ml: 0.5 }} />
+                {region.sideLabels[side]}
+              </Box>
+            )}
             onChange={(e) => {
               setWinner(e.target.value);
               touch();
@@ -525,13 +574,13 @@ export default function RoundForm({
           startIcon={submitIcon}
           onClick={handleSubmit}
           disabled={disabled}
-          sx={{ height: 44 }}
+          sx={{ height: 44, whiteSpace: 'nowrap', px: { xs: 2, sm: 2.5 }, '& .MuiButton-startIcon': { display: { xs: 'none', sm: 'inherit' } } }}
         >
           {submitLabel}
         </Button>
       </Stack>
 
-      {apiError && <Alert severity="error">{apiError}</Alert>}
+      </Box>
     </Stack>
   );
 }
