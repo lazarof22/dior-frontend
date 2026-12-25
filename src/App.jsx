@@ -4,6 +4,8 @@ import { ThemeProvider } from '@mui/material/styles';
 import AppLayout from '@/components/layout/AppLayout';
 import ProtectedRoute from '@/components/layout/ProtectedRoute';
 import { AuthProvider } from '@/context/AuthContext';
+import BettorPage from '@/pages/BettorPage';
+import BettorsPage from '@/pages/BettorsPage';
 import DashboardPage from '@/pages/DashboardPage';
 import EditRoundPage from '@/pages/EditRoundPage';
 import OperatorLoginPage from '@/pages/OperatorLoginPage';
@@ -14,6 +16,12 @@ import diorTheme from '@/theme/diorTheme';
 function EditRoundRoute() {
   const { id } = useParams();
   return <EditRoundPage key={id} id={id} />;
+}
+
+/** /apostadores/:id — con `key`, por el mismo motivo. */
+function BettorRoute() {
+  const { id } = useParams();
+  return <BettorPage key={id} id={id} />;
 }
 
 export default function App() {
@@ -29,6 +37,8 @@ export default function App() {
               <Route element={<AppLayout />}>
                 <Route index element={<DashboardPage />} />
                 <Route path="rondas/:id/editar" element={<EditRoundRoute />} />
+                <Route path="apostadores" element={<BettorsPage />} />
+                <Route path="apostadores/:id" element={<BettorRoute />} />
                 <Route path="whatsapp" element={<WhatsappPage />} />
               </Route>
             </Route>

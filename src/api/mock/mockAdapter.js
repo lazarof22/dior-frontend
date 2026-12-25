@@ -4,6 +4,7 @@ import {
   createRound,
   getRound,
   getRounds,
+  havanaDate,
   MOCK_CREDENTIALS,
   MOCK_OPERATOR,
   presentRound,
@@ -13,12 +14,13 @@ import {
   settlePending,
   summarizeBank,
 } from './mockDb';
+import { bettorHistory, createBettor, fightBalances, listBettors, parseList, pickFightNumber, resolveBettors, updateBettor } from './mockBettors';
+import { buildMessages, describeMessages, phoneKey } from './mockMessages';
 import * as whatsapp from './mockWhatsapp';
 import { ApiError, countMessages, diffMessages, settle, validateRoundBody, validationError } from './mockEngine';
 import { CURRENCIES, MAX_PHOTO_MB, PHOTO_TYPES, REASON_MAX } from '@/config/app';
 import { round2 } from '@/utils/format';
-import { normalizeSettlement } from '@/api/normalizers';
-import { buildMessages, phoneKey } from '@/utils/whatsappMessages';
+import { normalizeRound } from '@/api/normalizers';
 
 /**
  * Adaptador de axios que simula el backend Express del contrato v4 (modo demo: VITE_USE_MOCK=true).
@@ -35,6 +37,9 @@ import { buildMessages, phoneKey } from '@/utils/whatsappMessages';
  *   PUT    /api/rounds/:id                 → editar con expectedRevision (409 REVISION_MISMATCH / ROUND_VOIDED)
  *   POST   /api/rounds/:id/resend          → reencola los mensajes fallidos
  *   PATCH  /api/rounds/:id/entries/:entryId/phone → corrige el teléfono de una jugada que no se envió
+ *   POST   /api/rounds/preview             → liquidación, número de pelea y texto de los mensajes
+ *   POST   /api/rounds/parse-list          → lee la lista de WhatsApp y la cruza con la agenda
+ *   GET    /api/bettors · POST · PATCH /:id · GET /:id/history
  *   GET    /api/whatsapp/status · /outbox   POST /api/whatsapp/reconnect · /unlink
  *
  * Errores con la forma del backend: `{ error: { code, message } }`.
@@ -116,6 +121,16 @@ function calculate(config) {
   return [200, settle(validateRoundBody(parseJson(config.data)))];
 }
 
+/** La pelea tal como quedaría si se distribuye ahora, con sus mensajes. */
+function preview(config) {
+  const body = parseJson(config.data);
+  const settlement = settle(validateRoundBody(resolveBettors(body)));
+  const fightDate = havanaDate();
+  const round = { ...settlement, fightDate, fightNumber: pickFightNumber(body.fightNumber, fightDate) };
+  const messages = buildMessages(normalizeRound(round), { balances: fightBalances(round) });
+  return [200, { settlement, fightNumber: round.fightNumber, fightDate, messages: describeMessages(messages) }];
+}
+
 /** Valida la foto de "distribute" (JPG / PNG / WEBP, máximo 10 MB). */
 function checkPhoto(photo) {
   if (!photo || typeof photo !== 'object' || typeof photo.size !== 'number') {
@@ -146,18 +161,22 @@ function distribute(config) {
     throw validationError('entries debe ser un JSON válido.');
   }
   const rate = form.get('exchangeRate');
-  const valid = validateRoundBody({
+  const valid = validateRoundBody(resolveBettors({
     region: form.get('region'),
     currency: form.get('currency'),
     ...(rate != null ? { exchangeRate: rate } : {}),
     winnerColor: form.get('winnerColor'),
     entries,
-  });
+  }));
 
   const settlement = settle(valid);
+  const fightDate = havanaDate();
+  const fightNumber = pickFightNumber(form.get('fightNumber'), fightDate);
   const round = createRound((id) => ({
     id,
     ...settlement,
+    fightDate,
+    fightNumber,
     entries: toStoredEntries(id, settlement.entries),
     revision: 1,
     createdAt: new Date().toISOString(),
@@ -221,15 +240,30 @@ function voidRound(config, id) {
 }
 
 /** La ronda con el cuerpo de la edición ya liquidado (todavía sin guardar). Si pasa a USD, se borra el cambio. */
-const applyEdit = (round, settlement) => ({ ...round, ...settlement, exchangeRate: settlement.exchangeRate ?? null });
+function applyEdit(round, settlement, { fightNumber }) {
+  if (fightNumber != null && !round.fightDate) throw validationError('Esta ronda es anterior al historial: no lleva número de pelea');
+  return {
+    ...round,
+    ...settlement,
+    exchangeRate: settlement.exchangeRate ?? null,
+    fightNumber: fightNumber == null ? round.fightNumber : pickFightNumber(fightNumber, round.fightDate),
+  };
+}
 
 function editPreview(config, id) {
   const round = getRound(id);
   if (!round) throw notFound();
   if (round.voidedAt) throw roundVoided();
 
-  const settlement = settle(validateRoundBody(parseJson(config.data)));
-  const edited = applyEdit(round, settlement);
+  const body = parseJson(config.data);
+  const settlement = settle(validateRoundBody(resolveBettors(body, round)));
+  const edited = applyEdit(round, settlement, body);
+  const messages = diffMessages(round, edited);
+  const resendKeys = new Set(messages.resend.map((item) => digitsOf(item.phone)));
+  const corrections = buildMessages(normalizeRound(edited), {
+    correction: true,
+    balances: edited.fightDate ? fightBalances(edited) : undefined,
+  }).filter((message) => resendKeys.has(phoneKey(message.ops[0])));
   const rounds = getRounds();
   const before = summarizeBank(rounds);
   const after = summarizeBank(rounds.map((item) => (item.id === round.id ? edited : item)));
@@ -241,7 +275,8 @@ function editPreview(config, id) {
       revision: round.revision,
       settlement,
       bank: { before, after, delta: bankDelta(before, after) },
-      messages: diffMessages(round, edited),
+      messages,
+      previews: describeMessages(corrections),
     },
   ];
 }
@@ -252,7 +287,7 @@ function editRound(config, id) {
   if (!round) throw notFound();
   if (round.voidedAt) throw roundVoided();
 
-  const settlement = settle(validateRoundBody(body));
+  const settlement = settle(validateRoundBody(resolveBettors(body, round)));
   if (!Number.isInteger(body.expectedRevision)) throw validationError('expectedRevision es obligatorio (entero).');
   const reason = readReason(body.reason);
   if (body.expectedRevision !== round.revision) {
@@ -260,7 +295,7 @@ function editRound(config, id) {
   }
 
   const settled = settlePending(round);
-  const diff = diffMessages(settled, applyEdit(settled, settlement));
+  const diff = diffMessages(settled, applyEdit(settled, settlement, body));
   const resendKeys = new Set(diff.resend.map((item) => digitsOf(item.phone)));
   const previousByPhone = new Map();
   settled.entries.forEach((entry) => {
@@ -269,7 +304,7 @@ function editRound(config, id) {
   });
 
   const updated = saveRound({
-    ...applyEdit(settled, settlement),
+    ...applyEdit(settled, settlement, body),
     entries: toStoredEntries(round.id, settlement.entries, previousByPhone, resendKeys),
     revision: round.revision + 1,
     editedAt: new Date().toISOString(),
@@ -277,7 +312,7 @@ function editRound(config, id) {
   });
 
   // Mensajes de corrección encolados: uno por apuesta de cada teléfono afectado
-  const queued = buildMessages(normalizeSettlement(updated)).filter((message) => resendKeys.has(phoneKey(message.ops[0]))).length;
+  const queued = buildMessages(normalizeRound(updated)).filter((message) => resendKeys.has(phoneKey(message.ops[0]))).length;
   return [200, { round: presentRound(updated), bank: summarizeBank(), queued, messages: diff }];
 }
 
@@ -373,6 +408,8 @@ function route(config) {
 
   if (method === 'GET' && path === '/api/bank/summary') return [200, summarizeBank()];
   if (method === 'POST' && path === '/api/rounds/calculate') return calculate(config);
+  if (method === 'POST' && path === '/api/rounds/preview') return preview(config);
+  if (method === 'POST' && path === '/api/rounds/parse-list') return [200, parseList(parseJson(config.data).text)];
   if (method === 'POST' && path === '/api/rounds/distribute') return distribute(config);
   if (method === 'GET' && path === '/api/rounds/history') return history(config, url.searchParams);
 
@@ -380,6 +417,18 @@ function route(config) {
   if (method === 'GET' && path === '/api/whatsapp/outbox') return outbox();
   if (method === 'POST' && path === '/api/whatsapp/reconnect') return whatsappControl(whatsapp.reconnect);
   if (method === 'POST' && path === '/api/whatsapp/unlink') return whatsappControl(whatsapp.unlink);
+
+  if (path === '/api/bettors') {
+    const { search, includeInactive } = config.params ?? {};
+    if (method === 'GET') return [200, { bettors: listBettors({ search, includeInactive: includeInactive === 'true' }) }];
+    if (method === 'POST') return [201, { bettor: createBettor(parseJson(config.data)) }];
+  }
+  const bettorPath = path.match(/^\/api\/bettors\/([^/]+)(\/history)?$/);
+  if (bettorPath) {
+    const id = decodeURIComponent(bettorPath[1]);
+    if (method === 'PATCH' && !bettorPath[2]) return [200, { bettor: updateBettor(id, parseJson(config.data)) }];
+    if (method === 'GET' && bettorPath[2]) return [200, bettorHistory(id, { limit: 20, offset: 0, ...config.params })];
+  }
 
   const resendPath = path.match(/^\/api\/rounds\/([^/]+)\/resend$/);
   if (method === 'POST' && resendPath) return resend(config, decodeURIComponent(resendPath[1]));

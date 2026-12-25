@@ -1,7 +1,7 @@
 import heroUrl from '@/assets/event-hero.jpg';
 import { MOCK_CREDENTIALS as CREDENTIALS, STORAGE_KEYS } from '@/config/app';
 import { round2 } from '@/utils/format';
-import { settle } from './mockEngine';
+import { resolvePhone, settle } from './mockEngine';
 
 /**
  * Base de datos del backend simulado (solo se usa con VITE_USE_MOCK=true).
@@ -23,6 +23,7 @@ const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 const PENDING_MS = 15_000; // lo que tarda el demo en pasar un WhatsApp de "Pendiente" a "Enviado"
+const AGENDA_SINCE = 12 * DAY; // las rondas de ejemplo más viejas no tienen apostadores asociados
 const bootTime = Date.now();
 const iso = (ms) => new Date(ms).toISOString();
 
@@ -94,6 +95,15 @@ function makePhone(rand, region) {
   return [`+1 ${area} ${rest.slice(0, 3)} ${rest.slice(3)}`, `${area}-${rest.slice(0, 3)}-${rest.slice(3)}`, `${area}${rest}`][Math.floor(rand() * 3)];
 }
 
+const SEED_BETTORS = NAMES.map((name, index) => {
+  const region = index % 3 === 0 ? 'RD' : 'CUBA';
+  const phone = resolvePhone(region, makePhone(mulberry32(300 + index * 17), region)).phoneE164;
+  return { id: `b-${index + 1}`, name, phone, active: index !== NAMES.length - 1, createdAt: iso(bootTime - 40 * DAY) };
+});
+
+/** El día de una pelea va con hora de Cuba: "2026-12-25". */
+export const havanaDate = (time = Date.now()) => new Date(time).toLocaleDateString('en-CA', { timeZone: 'America/Havana' });
+
 function buildSeed([id, region, ago, currency, rate, winner, count, ...flags], index) {
   const rand = mulberry32(7000 + index * 131);
   const pick = (list) => list[Math.floor(rand() * list.length)];
@@ -101,8 +111,13 @@ function buildSeed([id, region, ago, currency, rate, winner, count, ...flags], i
   const amounts = currency === 'CUP' ? CUP_AMOUNTS : USD_AMOUNTS;
   const loser = winner === 'AZUL' ? 'BLANCO' : 'AZUL';
 
-  const names = [...NAMES].sort(() => rand() - 0.5);
-  const person = () => ({ name: names.pop(), phone: makePhone(rand, region) });
+  // Las rondas más viejas son anteriores a la agenda: sin apostador asociado ni número de pelea
+  const listed = ago < AGENDA_SINCE;
+  const people = [...SEED_BETTORS].sort(() => rand() - 0.5);
+  const person = () => {
+    const { id: bettorId, name, phone } = people.pop();
+    return listed ? { bettorId, name, phone } : { bettorId: null, name, phone: makePhone(rand, region) };
+  };
   const winnersCount = has('lopsided') ? Math.max(3, count - 1) : Math.max(1, Math.ceil(count / 2));
   const losersCount = has('lopsided') ? 1 : Math.max(1, count - winnersCount);
   const bets = [];
@@ -112,9 +127,9 @@ function buildSeed([id, region, ago, currency, rate, winner, count, ...flags], i
   // "Se viró": un perdedor apuesta además al color ganador con el mismo teléfono
   if (has('switch')) {
     const first = bets.find((bet) => bet.side === loser);
-    bets.push({ name: first.name, phone: first.phone, side: winner, amount: pick(amounts) });
+    bets.push({ ...first, side: winner, amount: pick(amounts) });
   }
-  if (has('badphone')) bets[1].phone = '1234567'; // 7 dígitos: pasa la validación pero no resuelve a la región
+  if (has('badphone')) Object.assign(bets[1], { bettorId: null, phone: '1234567' }); // 7 dígitos: pasa la validación pero no resuelve a la región
 
   // Rondas equilibradas: lo que ponen los perdedores cubre lo que cobran los ganadores (salvo "lopsided")
   if (!has('lopsided')) {
@@ -131,6 +146,7 @@ function buildSeed([id, region, ago, currency, rate, winner, count, ...flags], i
     entries: bets.map((bet, i) => {
       const inPesos = has('mixed') && i % 2 === 1;
       return {
+        bettorId: bet.bettorId,
         bettorName: bet.name,
         phone: bet.phone,
         selectedColor: bet.side,
@@ -162,6 +178,8 @@ function buildSeed([id, region, ago, currency, rate, winner, count, ...flags], i
     id,
     ...settlement,
     entries,
+    fightDate: listed ? havanaDate(createdAt) : null,
+    fightNumber: null, // se numera por día al armar todas
     revision: has('edited') ? 2 : 1,
     createdAt: iso(createdAt),
     editedAt: has('edited') ? iso(createdAt + 45 * MIN) : null,
@@ -171,10 +189,23 @@ function buildSeed([id, region, ago, currency, rate, winner, count, ...flags], i
   };
 }
 
+/** Numera las peleas desde 1 cada día, en el orden en que se crearon. */
+function numberFights(rounds) {
+  const last = new Map();
+  [...rounds]
+    .filter((round) => round.fightDate)
+    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
+    .forEach((round) => {
+      round.fightNumber = (last.get(round.fightDate) ?? 0) + 1;
+      last.set(round.fightDate, round.fightNumber);
+    });
+  return rounds;
+}
+
 let seedCache = null;
 function seeds() {
   if (!seedCache) {
-    const rounds = SEED_TABLE.map(buildSeed);
+    const rounds = numberFights(SEED_TABLE.map(buildSeed));
     // Retiro simulado del banco en CUP: deja el saldo en el 60 % de la ronda más grande, así anular R-1051 da
     // el error 409 BANK_REVERSAL_NEGATIVE (revertir más de lo que hay en el banco), y las demás se anulan bien.
     const active = rounds.filter((round) => round.currency === 'CUP' && !round.voidedAt);
@@ -188,7 +219,7 @@ const SEED_IDS = new Set(SEED_TABLE.map((row) => row[0]));
 
 /* ───────────────────────── Persistencia ───────────────────────── */
 
-const emptyDb = () => ({ seq: 1060, created: [], overrides: {}, idem: {} });
+const emptyDb = () => ({ seq: 1060, created: [], overrides: {}, idem: {}, bettors: SEED_BETTORS });
 
 const readDb = () => {
   try {
@@ -233,6 +264,12 @@ export function createRound(build) {
   db.created.unshift(round);
   writeDb(db);
   return round;
+}
+
+/* Agenda de apostadores: se guarda entera */
+export const getBettors = () => readDb().bettors;
+export function saveBettors(bettors) {
+  writeDb({ ...readDb(), bettors });
 }
 
 /* Idempotency-Key: la misma clave devuelve la ronda ya creada en vez de crear otra */

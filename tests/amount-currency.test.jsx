@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import axiosClient from '@/api/axiosClient';
 import { settle, validateRoundBody } from '@/api/mock/mockEngine';
 import { normalizeEntry } from '@/api/normalizers';
-import { calculateRound, distributeRound, previewRoundEdit } from '@/api/rounds.api';
+import { previewRound, distributeRound, previewRoundEdit } from '@/api/rounds.api';
 import RoundForm from '@/components/rounds/RoundForm';
 import { parseAmount } from '@/utils/exchange';
 import { REGIONS } from '@/utils/regions';
@@ -89,7 +89,7 @@ describe('moneda de cada monto en el formulario', () => {
   it('una fila nueva hereda la moneda de la anterior y USD vuelve a poder elegirse sin montos en pesos', async () => {
     const { user } = setup();
     await pickCurrency(user, 2, 'CUP');
-    await user.click(screen.getByRole('button', { name: 'Agregar apostador' }));
+    await user.click(screen.getByRole('button', { name: 'Agregar apuesta' }));
     expect(row(3).getByRole('combobox', { name: /Moneda del monto/ }).textContent).toContain('CUP');
 
     await pickCurrency(user, 2, 'USD');
@@ -149,13 +149,13 @@ describe('moneda de cada monto en la API', () => {
   ];
 
   it('envía amountCurrency y exige el cambio solo si hay dólares', async () => {
-    const post = vi.spyOn(axiosClient, 'post').mockImplementation(async (_url, body) => ({ data: { entries: body.entries } }));
-    await calculateRound({ region: 'CUBA', winner: 'AZUL', currency: 'CUP', exchangeRate: 400, bettors });
+    const post = vi.spyOn(axiosClient, 'post').mockImplementation(async (_url, body) => ({ data: { settlement: { entries: body.entries } } }));
+    await previewRound({ region: 'CUBA', winner: 'AZUL', currency: 'CUP', exchangeRate: 400, bettors });
     expect(post.mock.calls[0][1].entries.map((e) => [e.amountBet, e.amountCurrency])).toEqual([[20, 'USD'], [5000, 'CUP']]);
 
-    await calculateRound({ region: 'CUBA', winner: 'AZUL', currency: 'CUP', bettors: [bettors[1]] });
+    await previewRound({ region: 'CUBA', winner: 'AZUL', currency: 'CUP', bettors: [bettors[1]] });
     expect(post.mock.calls[1][1]).not.toHaveProperty('exchangeRate');
-    await expect(calculateRound({ region: 'CUBA', winner: 'AZUL', currency: 'CUP', bettors })).rejects.toThrow('Falta el tipo de cambio');
+    await expect(previewRound({ region: 'CUBA', winner: 'AZUL', currency: 'CUP', bettors })).rejects.toThrow('Falta el tipo de cambio');
   });
 
   it('distribuye una ronda solo en pesos sin el campo exchangeRate', async () => {
@@ -168,13 +168,11 @@ describe('moneda de cada monto en la API', () => {
 
   it('no deja seguir si el servidor es anterior y tomaría los pesos como dólares', async () => {
     const old = (entries) => entries.map((entry) => ({ ...entry, amountCurrency: undefined }));
-    vi.spyOn(axiosClient, 'post').mockImplementation(async (url, body) => ({
-      data: url.endsWith('/preview') ? { settlement: { entries: old(body.entries) } } : { entries: old(body.entries) },
-    }));
+    vi.spyOn(axiosClient, 'post').mockImplementation(async (_url, body) => ({ data: { settlement: { entries: old(body.entries) } } }));
     const request = { region: 'CUBA', winner: 'AZUL', currency: 'CUP', exchangeRate: 400, bettors };
-    await expect(calculateRound(request)).rejects.toThrow('todavía no acepta montos en pesos');
+    await expect(previewRound(request)).rejects.toThrow('todavía no acepta montos en pesos');
     await expect(previewRoundEdit('r1', request)).rejects.toThrow('todavía no acepta montos en pesos');
-    await expect(calculateRound({ ...request, bettors: [bettors[0]] })).resolves.toBeTruthy(); // solo dólares: igual que siempre
+    await expect(previewRound({ ...request, bettors: [bettors[0]] })).resolves.toBeTruthy(); // solo dólares: igual que siempre
   });
 
   it('lee la moneda escrita y trata como dólares a un backend que no la informa', () => {

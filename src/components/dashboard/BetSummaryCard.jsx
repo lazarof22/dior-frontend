@@ -11,13 +11,29 @@ import { CURRENCIES } from '@/config/app';
 import { colors } from '@/theme/palette';
 import { formatMoney } from '@/utils/format';
 
+/** Botón "Nueva pelea": abre el diálogo para pegar la lista o cargar las apuestas. */
+export function NewFightButton({ onClick, sx }) {
+  return (
+    <Button
+      fullWidth
+      variant="contained"
+      color="primary"
+      size="large"
+      onClick={onClick}
+      endIcon={<ArrowOutwardRounded sx={{ fontSize: '20px !important' }} />}
+      sx={{ height: 52, px: 2.5, justifyContent: 'space-between', backgroundColor: colors.aqua, '&:hover': { backgroundColor: '#6CFFF0' }, ...sx }}
+    >
+      Nueva pelea
+    </Button>
+  );
+}
+
 /**
- * Tarjeta derecha de la imagen: "Monto Total Movido" y los dos botones de apuesta.
- * Los botones abren el diálogo "Crear Apuesta" con el primer apostador ya en ese lado.
+ * Tarjeta derecha de la imagen: "Monto Total Movido" y el botón "Nueva pelea".
  * `moved` = { USD, CUP } viene del resumen del banco (GET /api/bank/summary): siempre las dos cifras,
  * nunca sumadas entre sí.
  */
-export default function BetSummaryCard({ region, moved, loading, onBet }) {
+export default function BetSummaryCard({ region, moved, loading, onNewFight }) {
   return (
     <GlassCard
       elevation={0}
@@ -59,46 +75,7 @@ export default function BetSummaryCard({ region, moved, loading, onBet }) {
           Todas las regiones · USD y CUP por separado
         </Typography>
 
-        <Stack direction="row" spacing={1.5} sx={{ mt: 3 }}>
-          <Button
-            fullWidth
-            variant="contained"
-            color="primary"
-            size="large"
-            onClick={() => onBet?.('AZUL')}
-            endIcon={<ArrowOutwardRounded sx={{ fontSize: '20px !important' }} />}
-            sx={{
-              height: 52,
-              pl: 2,
-              pr: 1.5,
-              justifyContent: 'space-between',
-              whiteSpace: 'nowrap',
-              fontSize: '0.875rem',
-              backgroundColor: colors.aqua,
-              '&:hover': { backgroundColor: '#6CFFF0' },
-            }}
-          >
-            {region.betLabels.AZUL}
-          </Button>
-          <Button
-            fullWidth
-            variant="contained"
-            color="secondary"
-            size="large"
-            onClick={() => onBet?.('BLANCO')}
-            endIcon={
-              <Box
-                component="span"
-                sx={{ display: 'grid', placeItems: 'center', width: 24, height: 24, borderRadius: '50%', backgroundColor: alpha('#FFFFFF', 0.2) }}
-              >
-                <ArrowOutwardRounded sx={{ fontSize: 15 }} />
-              </Box>
-            }
-            sx={{ height: 52, pl: 2, pr: 1.5, justifyContent: 'space-between', whiteSpace: 'nowrap', fontSize: '0.875rem' }}
-          >
-            {region.betLabels.BLANCO}
-          </Button>
-        </Stack>
+        <NewFightButton onClick={onNewFight} sx={{ mt: 3, display: { xs: 'none', lg: 'inline-flex' } }} />
       </Box>
     </GlassCard>
   );

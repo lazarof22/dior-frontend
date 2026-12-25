@@ -22,15 +22,21 @@ import { colors } from '@/theme/palette';
 import AddRounded from '@mui/icons-material/AddRounded';
 import CalculateRounded from '@mui/icons-material/CalculateRounded';
 import DeleteOutlineRounded from '@mui/icons-material/DeleteOutlineRounded';
+import PersonAddAlt1Rounded from '@mui/icons-material/PersonAddAlt1Rounded';
 import PersonRounded from '@mui/icons-material/PersonRounded';
 import SwapHorizRounded from '@mui/icons-material/SwapHorizRounded';
+import PasteListBox, { ListIssues } from './PasteListBox';
+import BettorDialog from '@/components/bettors/BettorDialog';
+import BettorField from '@/components/bettors/BettorField';
 import InlineSelect from '@/components/common/InlineSelect';
 import PhoneField from '@/components/common/PhoneField';
 import SideSelector, { SideDot } from '@/components/common/SideSelector';
 import { getErrorMessage } from '@/api/axiosClient';
-import { CURRENCIES, DEFAULT_CURRENCY, MAX_ENTRIES } from '@/config/app';
+import { updateBettor } from '@/api/bettors.api';
+import { CURRENCIES, DEFAULT_CURRENCY, MAX_ENTRIES, MAX_FIGHT_NUMBER } from '@/config/app';
+import { nameKey } from '@/utils/bettorName';
 import { amountInCup, parseAmount, parseRate, readLastRate, saveLastRate } from '@/utils/exchange';
-import { formatMoney, formatRate, formatTyped } from '@/utils/format';
+import { formatMoney, formatRate, formatTyped, plural } from '@/utils/format';
 import { composePhone, defaultCountry, parsePhone, phoneError } from '@/utils/phoneInput';
 import { REGION_LIST, SIDE_KEYS } from '@/utils/regions';
 import { VIRADO_LABEL, viradoFlags } from '@/utils/virado';
@@ -45,33 +51,88 @@ const newRow = (side, data = {}) => ({
   amount: '',
   currency: DEFAULT_CURRENCY,
   side,
+  bettor: null, // apostador de la agenda; null = todavía sin elegir
+  manual: false, // true = nombre y teléfono escritos en la fila (rondas anteriores a la agenda)
   ...data,
 });
 /** Fila de una ronda guardada: el teléfono se separa en país y número, y se recuerda tal como estaba. */
-const savedRow = (row, region) => newRow(row.side, { ...row, savedPhone: row.phone.trim(), savedRegion: region, phone: parsePhone(row.phone, region) });
+const savedRow = (row, region) => {
+  const { phone, ...data } = row;
+  // Con apostador se conserva el teléfono con que salió: si la agenda cambió después, no es un participante nuevo
+  if (row.bettorId) return newRow(row.side, { ...data, bettor: { id: row.bettorId, name: row.name, phone } });
+  return newRow(row.side, { ...data, manual: true, savedPhone: phone.trim(), savedRegion: region, phone: parsePhone(phone, region) });
+};
+/** Fila leída de la lista pegada. `source` es la línea original, para comparar. */
+const listRow = (pair, side, person, currency) =>
+  newRow(side, {
+    name: person.bettor?.name ?? person.name,
+    bettor: person.bettor,
+    suggestions: person.suggestions,
+    amount: String(person.amount),
+    currency,
+    source: `Línea ${pair.line}: ${pair.raw}`,
+  });
+const isBlank = (row) => !row.name.trim() && !row.amount.trim();
+/** Vacío = que lo ponga el backend; si no, un entero de 1 a 9999. */
+const fightNumberError = (text) =>
+  !text || (Number(text) >= 1 && Number(text) <= MAX_FIGHT_NUMBER) ? undefined : `De 1 a ${MAX_FIGHT_NUMBER}`;
 const rowPhone = (row, region) => ({ ...row.phone, country: row.phone.country ?? defaultCountry(region) });
 const opposite = (side) => (side === 'AZUL' ? 'BLANCO' : 'AZUL');
 
 const validateRow = (row, region) => {
   const errors = {};
-  if (row.name.trim().length < 2) errors.name = 'Escribe el nombre';
-  // Un teléfono guardado que nadie tocó no se vuelve a juzgar: no debe impedir editar lo demás
-  const phone = row.savedPhone ? undefined : phoneError(rowPhone(row, region));
-  if (phone) errors.phone = phone;
+  if (row.manual) {
+    if (row.name.trim().length < 2) errors.name = 'Escribe el nombre';
+    // Un teléfono guardado que nadie tocó no se vuelve a juzgar: no debe impedir editar lo demás
+    const phone = row.savedPhone ? undefined : phoneError(rowPhone(row, region));
+    if (phone) errors.phone = phone;
+  } else if (!row.bettor) {
+    errors.name = row.name.trim() ? 'No está en la agenda' : 'Elige un apostador';
+  }
   const amount = parseAmount(row.amount);
   if (!amount.ok) errors.amount = amount.error;
   return errors;
 };
 
+/** Salidas para un nombre que no está en la agenda: elegir un parecido, reactivarlo o agregarlo. */
+function UnknownBettor({ row, disabled, onPick, onAdd }) {
+  return (
+    <Stack direction="row" spacing={1} useFlexGap sx={{ order: 3, gridColumn: '1 / -1', alignItems: 'center', flexWrap: 'wrap' }}>
+      {(row.suggestions ?? []).map((bettor) => (
+        <Chip
+          key={bettor.id}
+          size="small"
+          clickable
+          disabled={disabled}
+          label={bettor.active ? `Es ${bettor.name}` : `Reactivar a ${bettor.name}`}
+          onClick={() => onPick(bettor)}
+        />
+      ))}
+      <Chip
+        size="small"
+        color="primary"
+        variant="outlined"
+        clickable
+        disabled={disabled}
+        icon={<PersonAddAlt1Rounded />}
+        label={`Agregar a «${row.name.trim()}»`}
+        onClick={() => onAdd(row.name.trim())}
+      />
+    </Stack>
+  );
+}
+
 /**
- * Una fila del formulario dinámico: Nombre · Teléfono WhatsApp · Monto (con su moneda) · Lado apostado.
+ * Una fila del formulario dinámico: Apostador · Monto (con su moneda) · Lado apostado. El apostador se elige de la
+ * agenda, que pone el teléfono; en una fila `manual` se escriben el nombre y el teléfono.
  * En una ronda en CUP, debajo de un monto en dólares aparece la conversión (≈ 25,010.00 CUP) como simple
  * ayuda visual: la cifra oficial la calcula el backend.
  * Si el mismo teléfono apuesta a los dos lados, la fila lleva la etiqueta "Se vira (Ambos bandos)".
  */
-function BettorRow({ index, row, region, cup, virado, errors, showErrors, canRemove, disabled, autoFocus, onChange, onRemove }) {
+function BettorRow({ index, row, bettors, region, cup, virado, errors, showErrors, canRemove, disabled, autoFocus, onChange, onRemove, onPick, onAdd }) {
   const err = (key) => (showErrors ? errors[key] : undefined);
   const conversion = cup != null ? `≈ ${formatMoney(cup, 'CUP')}` : undefined;
+  const unknown = !row.manual && !row.bettor && row.name.trim() !== '' && (showErrors || Boolean(row.source));
 
   return (
     <Box
@@ -91,48 +152,58 @@ function BettorRow({ index, row, region, cup, virado, errors, showErrors, canRem
           // en el teléfono: nombre y monto arriba, teléfono debajo a todo el ancho
           xs: 'repeat(2, minmax(0, 1fr))',
           // el monto lleva debajo la conversión a CUP: necesita algo más de ancho
-          md: 'minmax(0,1.05fr) minmax(0,1.2fr) minmax(0,1.05fr) auto',
+          md: row.manual ? 'minmax(0,1.05fr) minmax(0,1.2fr) minmax(0,1.05fr) auto' : 'minmax(0,1.7fr) minmax(0,1fr) auto',
         },
       }}
     >
-      <Typography
-        variant="overline"
-        sx={{ display: 'none' }}
-      >
-        Apostador #{index + 1}
-      </Typography>
+      {row.manual ? (
+        <>
+          <TextField
+            label={`${index + 1}. Nombre`}
+            size="small"
+            autoFocus={autoFocus}
+            value={row.name}
+            disabled={disabled}
+            onChange={(e) => onChange({ name: e.target.value })}
+            error={Boolean(err('name'))}
+            helperText={err('name')}
+            slotProps={{
+              input: {
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <PersonRounded fontSize="small" />
+                  </InputAdornment>
+                ),
+              },
+              htmlInput: { maxLength: 60, autoComplete: 'off' },
+            }}
+          />
 
-      <TextField
-        label={`${index + 1}. Nombre`}
-        size="small"
-        autoFocus={autoFocus}
-        value={row.name}
-        disabled={disabled}
-        onChange={(e) => onChange({ name: e.target.value })}
-        error={Boolean(err('name'))}
-        helperText={err('name')}
-        slotProps={{
-          input: {
-            startAdornment: (
-              <InputAdornment position="start">
-                <PersonRounded fontSize="small" />
-              </InputAdornment>
-            ),
-          },
-          htmlInput: { maxLength: 60, autoComplete: 'off' },
-        }}
-      />
-
-      <PhoneField
-        size="small"
-        sx={{ order: { xs: 1, md: 0 }, gridColumn: { xs: '1 / -1', md: 'auto' } }}
-        value={rowPhone(row, region.code)}
-        disabled={disabled}
-        countryLabel={`País del teléfono del apostador ${index + 1}`}
-        onChange={(phone) => onChange({ phone, savedPhone: undefined })}
-        error={Boolean(err('phone'))}
-        helperText={err('phone')}
-      />
+          <PhoneField
+            size="small"
+            sx={{ order: { xs: 1, md: 0 }, gridColumn: { xs: '1 / -1', md: 'auto' } }}
+            value={rowPhone(row, region.code)}
+            disabled={disabled}
+            countryLabel={`País del teléfono del apostador ${index + 1}`}
+            onChange={(phone) => onChange({ phone, savedPhone: undefined })}
+            error={Boolean(err('phone'))}
+            helperText={err('phone')}
+          />
+        </>
+      ) : (
+        <BettorField
+          label={`${index + 1}. Apostador`}
+          name={row.name}
+          bettor={row.bettor}
+          bettors={bettors}
+          disabled={disabled}
+          autoFocus={autoFocus}
+          onChange={onChange}
+          onAdd={onAdd}
+          error={unknown || Boolean(err('name'))}
+          helperText={row.bettor ? row.bettor.phone : unknown ? errors.name : err('name')}
+        />
+      )}
 
       <TextField
         label="Monto"
@@ -177,6 +248,8 @@ function BettorRow({ index, row, region, cup, virado, errors, showErrors, canRem
         </Tooltip>
       </Stack>
 
+      {unknown && <UnknownBettor row={row} disabled={disabled} onPick={onPick} onAdd={onAdd} />}
+
       {virado && (
         <Box sx={{ order: 3, gridColumn: '1 / -1' }}>
           <Chip size="small" color="warning" variant="outlined" icon={<SwapHorizRounded />} label={VIRADO_LABEL} />
@@ -187,14 +260,18 @@ function BettorRow({ index, row, region, cup, virado, errors, showErrors, canRem
 }
 
 /**
- * Editor de una ronda: moneda (USD | CUP), tipo de cambio (solo CUP), apostadores dinámicos, color
- * ganador y el botón que lanza el cálculo. Es el ÚNICO editor: lo usan "Crear apuesta" (calculate) y
+ * Editor de una pelea: número, moneda (USD | CUP), tipo de cambio (solo CUP), apostadores dinámicos, color
+ * ganador y el botón que lanza el cálculo. Es el ÚNICO editor: lo usan "Nueva pelea" (preview) y
  * "Editar ronda" (edit/preview), que solo cambian `initial`, el texto del botón y `onSubmit`.
  *
+ *  - `agenda` ({ bettors, error, reload, upsert }, ver useAgenda): los apostadores se eligen de ahí y no se puede
+ *    calcular con un nombre sin resolver. Sin ella (rondas anteriores) se escriben nombre y teléfono.
+ *  - `withList` añade el cuadro para pegar la lista de WhatsApp. Las líneas que no se entienden quedan a la
+ *    vista y bloquean el cálculo hasta que se cargan a mano o se descartan.
  *  - La ronda se liquida en una sola moneda, pero cada monto lleva la suya. Escribir un monto en pesos pasa
  *    la ronda a CUP (y no deja volver a USD mientras haya pesos: cambiarían de valor). El cambio (CUP por
  *    1 USD) se pide solo si queda algún monto en dólares; la conversión que se muestra es ayuda visual.
- *  - `onSubmit(request)` recibe { region, winner, currency, exchangeRate?, bettors } ya validado y puede
+ *  - `onSubmit(request)` recibe { region, winner, currency, exchangeRate?, fightNumber?, bettors } ya validado y puede
  *    lanzar un error: el formulario lo muestra con `describeError`.
  *  - `onChange()` avisa que el formulario cambió → los resultados anteriores quedan obsoletos.
  *  - `onRegionChange` (solo en edición) añade el selector de región.
@@ -205,10 +282,11 @@ export default function RoundForm({
   region,
   onRegionChange,
   initial,
-  initialSide = 'AZUL',
+  agenda,
+  withList = false,
   disabled = false,
-  title = 'Apostadores del grupo de WhatsApp',
-  subtitle = 'Agrega una fila por cada participante: nombre, WhatsApp, monto (en USD o CUP) y lado apostado.',
+  title = 'Apostadores de la pelea',
+  subtitle = 'Una fila por cada apuesta: apostador, monto (en USD o CUP) y lado apostado.',
   submitLabel = 'Realizar Cálculos',
   submitIcon = <CalculateRounded />,
   describeError,
@@ -219,7 +297,7 @@ export default function RoundForm({
   const [rows, setRows] = useState(() =>
     initial?.rows?.length
       ? initial.rows.map((row) => savedRow(row, region.code))
-      : [newRow(initialSide), newRow(opposite(initialSide))],
+      : SIDE_KEYS.map((side) => newRow(side, { manual: !agenda })),
   );
   const [winner, setWinner] = useState(initial?.winner ?? '');
   const [chosenCurrency, setChosenCurrency] = useState(initial?.currency ?? DEFAULT_CURRENCY);
@@ -228,10 +306,18 @@ export default function RoundForm({
   const submitted = attempts > 0;
   const [addedId, setAddedId] = useState(null); // la fila recién agregada recibe el cursor
   const formRef = useRef(null);
+  const [fightNumber, setFightNumber] = useState(initial?.fightNumber ? String(initial.fightNumber) : '');
+  const [issues, setIssues] = useState([]); // líneas de la lista que no se entendieron
+  const [winnerFromList, setWinnerFromList] = useState(false);
+  const [adding, setAdding] = useState({ open: false, name: '' }); // nombre que se está agregando a la agenda
+  const issuesRef = useRef(null);
 
   // El botón está siempre a la vista, pero el dato que falta puede no estarlo: se lleva al operador hasta él
   useEffect(() => {
-    if (attempts) formRef.current?.querySelector('input[aria-invalid="true"]:not([aria-hidden])')?.focus();
+    if (!attempts) return;
+    const field = formRef.current?.querySelector('input[aria-invalid="true"]:not([aria-hidden])');
+    if (field) field.focus();
+    else issuesRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
   }, [attempts]);
 
   const [loading, setLoading] = useState(false);
@@ -248,7 +334,7 @@ export default function RoundForm({
   const rowErrors = useMemo(() => Object.fromEntries(rows.map((r) => [r.id, validateRow(r, region.code)])), [rows, region.code]);
   // Lo que viaja: el número completo, o el guardado tal cual si nadie lo tocó (reescribirlo contaría como un
   // cambio y reenviaría su mensaje). Si cambia la región va completo: un número local pasaría a ser de otro país.
-  const phones = useMemo(() => rows.map((r) => (r.savedPhone && r.savedRegion === region.code ? r.savedPhone : composePhone(rowPhone(r, region.code)))), [rows, region.code]);
+  const phones = useMemo(() => rows.map((r) => (!r.manual ? (r.bettor?.phone ?? '') : r.savedPhone && r.savedRegion === region.code ? r.savedPhone : composePhone(rowPhone(r, region.code)))), [rows, region.code]);
   // Filas cuyo teléfono apuesta a los dos lados → "Se vira (Ambos bandos)"
   const virados = useMemo(() => viradoFlags(rows.map((r, i) => ({ side: r.side, phone: phones[i] }))), [rows, phones]);
   // Lo escrito y, en una ronda en CUP, su monto real en pesos fila por fila (así suma el backend)
@@ -286,13 +372,58 @@ export default function RoundForm({
   };
   const addRow = () => {
     const last = rows[rows.length - 1];
-    const added = newRow(opposite(last?.side ?? 'AZUL'), last ? { currency: last.currency } : {});
+    const added = newRow(opposite(last?.side ?? 'AZUL'), { manual: !agenda, ...(last ? { currency: last.currency } : {}) });
     setRows((rs) => [...rs, added]);
     setAddedId(added.id);
     touch();
   };
   const removeRow = (id) => {
     setRows((rs) => (rs.length > 1 ? rs.filter((r) => r.id !== id) : rs));
+    touch();
+  };
+
+  /** Un nombre resuelto vale para todas las filas que lo repiten: en la lista, la misma persona sale varias veces. */
+  const resolveName = (name, bettor) => {
+    const key = nameKey(name);
+    setRows((rs) => rs.map((r) => (!r.manual && !r.bettor && nameKey(r.name) === key ? { ...r, name: bettor.name, bettor } : r)));
+    touch();
+  };
+  const pickSuggestion = async (name, bettor) => {
+    try {
+      const chosen = bettor.active ? bettor : await updateBettor(bettor.id, { active: true });
+      if (!bettor.active) agenda.upsert(chosen);
+      resolveName(name, chosen);
+    } catch (error) {
+      setApiError(getErrorMessage(error, 'No se pudo reactivar el apostador.'));
+    }
+  };
+  const handleBettorAdded = (bettor) => {
+    agenda.upsert(bettor);
+    resolveName(adding.name, bettor);
+    setAdding((state) => ({ ...state, open: false }));
+  };
+
+  /** Las filas de una lista anterior se reemplazan; las cargadas a mano se conservan. */
+  const handleList = (list, listCurrency) => {
+    if (listCurrency === 'CUP') suggestRate();
+    const fromList = list.pairs.flatMap((pair) => [listRow(pair, 'AZUL', pair.up, listCurrency), listRow(pair, 'BLANCO', pair.down, listCurrency)]);
+    setRows((rs) => {
+      const next = [...rs.filter((r) => !r.source && !isBlank(r)), ...fromList];
+      return next.length > 0 ? next : rs;
+    });
+    setIssues(list.issues);
+    if (list.winner) setWinner(list.winner);
+    setWinnerFromList(Boolean(list.winner));
+    setAttempts(0);
+    touch();
+  };
+  const closeIssue = (issue) => setIssues((list) => list.filter((item) => item !== issue));
+  const loadByHand = (issue) => {
+    const source = `Línea ${issue.line}: ${issue.raw}`;
+    const pair = SIDE_KEYS.map((side) => newRow(side, { source, currency: rows[rows.length - 1]?.currency ?? DEFAULT_CURRENCY }));
+    setRows((rs) => [...rs.filter((r) => r.source || !isBlank(r)), ...pair]);
+    setAddedId(pair[0].id);
+    closeIssue(issue);
     touch();
   };
 
@@ -309,7 +440,7 @@ export default function RoundForm({
     setAttempts((n) => n + 1);
     setApiError(null);
     const hasRowErrors = Object.values(rowErrors).some((e) => Object.keys(e).length > 0);
-    if (hasRowErrors || !winner || (needsRate && !rateParsed.ok)) return;
+    if (hasRowErrors || !winner || (needsRate && !rateParsed.ok) || issues.length > 0 || fightNumberError(fightNumber)) return;
 
     const request = {
       region: region.code,
@@ -317,7 +448,9 @@ export default function RoundForm({
       currency,
       // El cambio solo viaja si hay dólares que convertir a CUP: con USD el backend lo rechaza
       ...(needsRate ? { exchangeRate: rateParsed.value } : {}),
+      ...(fightNumber ? { fightNumber: Number(fightNumber) } : {}),
       bettors: rows.map((r, i) => ({
+        ...(r.bettor ? { bettorId: r.bettor.id } : {}),
         name: r.name.trim(),
         phone: phones[i],
         amount: parsed[i].value, // tal como se escribió, en `currency`
@@ -353,11 +486,45 @@ export default function RoundForm({
             {subtitle}
           </Typography>
         </Box>
-        <Chip label={`${rows.length} ${rows.length === 1 ? 'apostador' : 'apostadores'}`} variant="outlined" />
+        <Chip label={plural(rows.length, 'apuesta', 'apuestas')} variant="outlined" />
       </Stack>
 
-      {/* Región (solo al editar), moneda y tipo de cambio */}
+      {agenda?.error && (
+        <Alert
+          severity="error"
+          action={
+            <Button color="inherit" size="small" onClick={agenda.reload}>
+              Reintentar
+            </Button>
+          }
+        >
+          {agenda.error}
+        </Alert>
+      )}
+
+      {withList && <PasteListBox disabled={busy} onRead={handleList} />}
+      <ListIssues ref={issuesRef} issues={issues} blocking={submitted} disabled={busy} onAddRows={loadByHand} onDiscard={closeIssue} />
+
+      {/* Número de pelea, región (solo al editar), moneda y tipo de cambio */}
       <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
+        {agenda && (
+          <TextField
+            label="Pelea n.º"
+            size="small"
+            placeholder="Automático"
+            value={fightNumber}
+            disabled={busy}
+            onChange={(e) => {
+              setFightNumber(e.target.value.replace(/\D/g, ''));
+              touch();
+            }}
+            error={Boolean(fightNumberError(fightNumber))}
+            helperText={fightNumberError(fightNumber)}
+            sx={{ width: 130 }}
+            slotProps={{ inputLabel: { shrink: true }, htmlInput: { inputMode: 'numeric', maxLength: 4, autoComplete: 'off' } }}
+          />
+        )}
+
         {onRegionChange && (
           <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', minHeight: 40 }}>
             <Typography variant="overline" sx={{ color: 'text.secondary', lineHeight: 1 }}>
@@ -452,21 +619,30 @@ export default function RoundForm({
 
       <Stack spacing={1.5}>
         {rows.map((row, index) => (
-          <BettorRow
-            key={row.id}
-            index={index}
-            row={row}
-            region={region}
-            cup={row.currency === 'CUP' ? null : converted[index]}
-            virado={virados[index]}
-            errors={rowErrors[row.id]}
-            showErrors={submitted}
-            canRemove={rows.length > 1}
-            disabled={busy}
-            autoFocus={row.id === addedId}
-            onChange={(patch) => updateRow(row.id, patch)}
-            onRemove={() => removeRow(row.id)}
-          />
+          <Box key={row.id}>
+            {row.source && row.source !== rows[index - 1]?.source && (
+              <Typography variant="caption" sx={{ display: 'block', mb: 0.5, ml: 1.5, color: 'text.secondary', overflowWrap: 'anywhere' }}>
+                {row.source}
+              </Typography>
+            )}
+            <BettorRow
+              index={index}
+              row={row}
+              bettors={agenda?.bettors ?? []}
+              region={region}
+              cup={row.currency === 'CUP' ? null : converted[index]}
+              virado={virados[index]}
+              errors={rowErrors[row.id]}
+              showErrors={submitted}
+              canRemove={rows.length > 1}
+              disabled={busy}
+              autoFocus={row.id === addedId}
+              onChange={(patch) => updateRow(row.id, patch)}
+              onRemove={() => removeRow(row.id)}
+              onPick={(bettor) => pickSuggestion(row.name, bettor)}
+              onAdd={(name) => setAdding({ open: true, name })}
+            />
+          </Box>
         ))}
       </Stack>
 
@@ -478,7 +654,7 @@ export default function RoundForm({
           onClick={addRow}
           disabled={busy || rows.length >= MAX_ENTRIES}
         >
-          Agregar apostador
+          Agregar apuesta
         </Button>
       </Box>
 
@@ -552,6 +728,7 @@ export default function RoundForm({
             )}
             onChange={(e) => {
               setWinner(e.target.value);
+              setWinnerFromList(false);
               touch();
             }}
           >
@@ -563,6 +740,7 @@ export default function RoundForm({
             ))}
           </Select>
           {submitted && !winner && <FormHelperText>Elige el color ganador</FormHelperText>}
+          {winner && winnerFromList && <FormHelperText>Según la lista: confírmalo</FormHelperText>}
         </FormControl>
 
         <Button
@@ -581,6 +759,16 @@ export default function RoundForm({
       </Stack>
 
       </Box>
+
+      {agenda && (
+        <BettorDialog
+          open={adding.open}
+          initialName={adding.name}
+          regionCode={region.code}
+          onClose={() => setAdding((state) => ({ ...state, open: false }))}
+          onSaved={handleBettorAdded}
+        />
+      )}
     </Stack>
   );
 }

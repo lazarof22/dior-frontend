@@ -22,17 +22,17 @@ const NO_RESPONSE =
   'pulsa «Distribuir» otra vez y el backend reconocerá el reintento (no duplica la ronda ni repite los mensajes de WhatsApp).';
 
 /**
- * Diálogo "+ Crear Apuesta": paso 1 = CreateRoundPanel (formulario + cálculo),
+ * Diálogo "Nueva pelea": paso 1 = CreateRoundPanel (lista pegada, formulario y cálculo),
  * paso 2 = ResultsPreview (previsualización + mensajes de WhatsApp + foto + Distribuir).
  *
  * Al distribuir con éxito llama a `onDistributed({ response, calculation })`;
  * el padre cierra el diálogo y refresca banco e historial.
  */
-export default function CreateRoundDialog({ open, onClose, region, initialSide = 'AZUL', onDistributed }) {
+export default function CreateRoundDialog({ open, onClose, region, onDistributed }) {
   const theme = useTheme();
   const fullScreen = useMediaQuery(theme.breakpoints.down('sm'));
 
-  const [result, setResult] = useState(null); // { calculation, request }
+  const [result, setResult] = useState(null); // { calculation, fightNumber, messages, request }
   const [distributing, setDistributing] = useState(false);
   const [error, setError] = useState(null);
   const resultsRef = useRef(null);
@@ -103,7 +103,7 @@ export default function CreateRoundDialog({ open, onClose, region, initialSide =
             {region.label}
           </Typography>
           <Typography id="create-round-title" variant="h5" component="h2">
-            Crear Apuesta
+            Nueva pelea
           </Typography>
         </Box>
         <IconButton aria-label="Cerrar" onClick={handleClose} disabled={distributing} edge="end">
@@ -113,7 +113,7 @@ export default function CreateRoundDialog({ open, onClose, region, initialSide =
 
       <Stepper activeStep={result ? 1 : 0} sx={{ px: 3, pb: 1.5 }}>
         <Step>
-          <StepLabel>Apostadores</StepLabel>
+          <StepLabel>Apuestas</StepLabel>
         </Step>
         <Step>
           <StepLabel>Resultados y distribución</StepLabel>
@@ -123,7 +123,6 @@ export default function CreateRoundDialog({ open, onClose, region, initialSide =
       <DialogContent sx={{ pt: 2 }}>
         <CreateRoundPanel
           region={region}
-          initialSide={initialSide}
           disabled={distributing}
           onCalculated={handleCalculated}
           onChange={() => result && setResult(null)} // si editan el formulario, el cálculo anterior queda obsoleto
@@ -135,6 +134,8 @@ export default function CreateRoundDialog({ open, onClose, region, initialSide =
             {result && (
               <ResultsPreview
                 calculation={result.calculation}
+                fightNumber={result.fightNumber}
+                messages={result.messages}
                 region={region}
                 distributing={distributing}
                 error={error}

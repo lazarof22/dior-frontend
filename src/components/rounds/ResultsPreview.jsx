@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -9,16 +9,15 @@ import PhotoDropzone from './PhotoDropzone';
 import SettlementView, { pct } from './SettlementView';
 import WhatsAppPreview from './WhatsAppPreview';
 import { BANK_RATE, PHOTO_REQUIRED } from '@/config/app';
-import { buildMessages } from '@/utils/whatsappMessages';
 
 /**
- * Previsualización y distribución masiva (Readme §3.5): la liquidación que devolvió `calculate`
+ * Previsualización y distribución masiva (Readme §3.5): la liquidación que devolvió `preview`
  * (monto escrito vs monto real, badges GANÓ / PERDIÓ, Ganancia del Banco), los mensajes REALES de
  * WhatsApp, el selector de foto y el botón primario "Distribuir" (POST /api/rounds/distribute).
  */
-export default function ResultsPreview({ calculation, region, onDistribute, distributing = false, error = null }) {
+export default function ResultsPreview({ calculation, fightNumber, messages, region, onDistribute, distributing = false, error = null }) {
   const [photo, setPhoto] = useState(null);
-  const messageCount = useMemo(() => buildMessages(calculation).length, [calculation]);
+  const messageCount = messages.length;
   const canDistribute = !distributing && (!PHOTO_REQUIRED || Boolean(photo));
 
   return (
@@ -33,12 +32,12 @@ export default function ResultsPreview({ calculation, region, onDistribute, dist
       <SettlementView
         settlement={calculation}
         region={region}
-        title="Previsualización de operaciones"
+        title={fightNumber ? `Pelea ${fightNumber}` : 'Previsualización de operaciones'}
         subtitle="Revisa los resultados antes de enviar los mensajes por WhatsApp."
       />
 
       {/* Los mensajes reales que se enviarán, uno por burbuja */}
-      <WhatsAppPreview settlement={calculation} />
+      <WhatsAppPreview messages={messages} settlement={calculation} />
 
       {/* Foto + distribuir */}
       <Box sx={{ mt: 3 }}>

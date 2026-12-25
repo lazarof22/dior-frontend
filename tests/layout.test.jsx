@@ -20,7 +20,7 @@ describe('formulario de apostadores', () => {
   it('al agregar un apostador deja el cursor en su nombre', async () => {
     const { user } = setup();
     expect(document.activeElement).toBe(document.body); // al abrir no se roba el foco
-    await user.click(screen.getByRole('button', { name: 'Agregar apostador' }));
+    await user.click(screen.getByRole('button', { name: 'Agregar apuesta' }));
     expect(document.activeElement).toBe(nameField(3));
   });
 

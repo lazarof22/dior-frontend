@@ -20,6 +20,7 @@ import { currencyLabel } from '@/components/rounds/SettlementView';
 import { findRound, previewRoundEdit, updateRound } from '@/api/rounds.api';
 import { getErrorCode, getErrorMessage, getErrorStatus } from '@/api/axiosClient';
 import { useBank } from '@/context/BankContext';
+import useAgenda from '@/hooks/useAgenda';
 import { useNotifications } from '@/context/NotificationsContext';
 import { clearStashedRound, readStashedRound, stashRound } from '@/utils/editRoundStore';
 import { DEFAULT_CURRENCY } from '@/config/app';
@@ -34,7 +35,9 @@ const toInitial = (round) => ({
   currency: round.currency,
   rate: round.currency === 'CUP' && round.exchangeRate ? String(round.exchangeRate) : '',
   winner: round.winner,
+  fightNumber: round.fightNumber,
   rows: round.operations.map((op) => ({
+    bettorId: op.bettorId,
     name: op.name,
     phone: op.phone,
     amount: String(op.rawAmount),
@@ -125,6 +128,8 @@ function EditorWorkspace({ round, onReload }) {
   const [reloading, setReloading] = useState(false);
   const previewRef = useRef(null);
   const [initial] = useState(() => toInitial(round)); // el editor solo la lee al montarse
+  // Las rondas anteriores a la agenda no admiten apostadores asociados: se editan escribiendo nombre y teléfono
+  const agenda = useAgenda(Boolean(round.fightDate));
 
   const step = preview ? 1 : 0;
 
@@ -203,7 +208,7 @@ function EditorWorkspace({ round, onReload }) {
     <Stack spacing={3}>
       <Stepper activeStep={step} sx={{ px: { xs: 0, sm: 1 } }}>
         <Step completed={step > 0}>
-          <StepLabel>Apostadores</StepLabel>
+          <StepLabel>Apuestas</StepLabel>
         </Step>
         <Step>
           <StepLabel>Vista previa y confirmación</StepLabel>
@@ -221,8 +226,9 @@ function EditorWorkspace({ round, onReload }) {
           region={region}
           onRegionChange={setRegionCode}
           initial={initial}
-          title="Apostadores de la ronda"
-          subtitle="Corrige la región, la moneda y el cambio, el color ganador o los apostadores (puedes agregar y quitar) y mira la vista previa antes de guardar."
+          agenda={agenda}
+          title="Apuestas de la ronda"
+          subtitle="Corrige la región, la moneda y el cambio, el color ganador o las apuestas (puedes agregar y quitar) y mira la vista previa antes de guardar."
           submitLabel="Vista previa"
           submitIcon={<VisibilityRounded />}
           describeError={(error) => describeSaveError(error).message}
@@ -255,7 +261,7 @@ function EditorWorkspace({ round, onReload }) {
 
 /**
  * Pantalla "Editar ronda" (/rondas/:id/editar), en dos pasos:
- *   1. el mismo editor de "Crear apuesta", precargado con la ronda (región, moneda, cambio, ganador y todos los
+ *   1. el mismo editor de "Nueva pelea", precargado con la ronda (región, moneda, cambio, ganador y todos los
  *      apostadores, con agregar y quitar) → "Vista previa" (POST …/edit/preview, no guarda nada);
  *   2. la vista previa (banco antes → después, a quién se reenvía WhatsApp y por qué) y la confirmación
  *      explícita → "Confirmar edición" (PUT con `expectedRevision`).
@@ -274,7 +280,7 @@ export default function EditRoundPage({ id }) {
           {REGIONS[round?.region]?.label ?? 'Ronda'}
         </Typography>
         <Typography variant="h4" component="h1">
-          Editar ronda #{shortId(id)}
+          {round?.fightNumber ? `Editar pelea ${round.fightNumber}` : `Editar ronda #${shortId(id)}`}
         </Typography>
         {round && (
           <Stack direction="row" spacing={1} useFlexGap sx={{ mt: 1.25, flexWrap: 'wrap' }}>

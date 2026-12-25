@@ -57,6 +57,7 @@ const ACTIONS_FROM = 600;
 const EXTRA_FROM = 820;
 const colActions = showFrom(ACTIONS_FROM);
 const colExtra = showFrom(EXTRA_FROM);
+const onlyNarrow = { [`@container ${CONTAINER} (min-width: ${EXTRA_FROM}px)`]: { display: 'none' } };
 
 const REGION_FILTERS = [
   { value: 'ALL', label: 'Todas' },
@@ -87,6 +88,7 @@ const rowStatus = (round) => (round.voided ? STATUS_CHIP.VOIDED : STATUS_CHIP.AC
 const haystack = (round, fallback) =>
   [
     round.id,
+    round.fightNumber ? `pelea ${round.fightNumber}` : '',
     formatDate(round.date),
     (REGIONS[round.region] ?? fallback).label,
     sideLabel(round, fallback),
@@ -158,6 +160,7 @@ function RoundDetails({ round, region, onEdit, onVoid, onResend, onFixPhone }) {
       sx={{ width: 0, minWidth: '100%', whiteSpace: 'normal', px: { xs: 1.5, sm: 2.5 }, py: 2, backgroundColor: alpha('#000000', 0.16), borderTop: `1px solid ${alpha('#FFFFFF', 0.06)}` }}
     >
       <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center', mb: 1.5 }}>
+        {round.fightNumber && <Chip size="small" color="primary" variant="outlined" label={`Pelea ${round.fightNumber}`} />}
         <Chip size="small" variant="outlined" label={regionOfRound.label} />
         <Chip size="small" variant="outlined" label={`Moneda: ${currencyLabel(round)}`} data-testid="round-currency" />
         {round.editedAt && <Chip size="small" color="warning" variant="outlined" label={`Editada ${formatDateTime(round.editedAt)}`} />}
@@ -238,16 +241,22 @@ function RoundRow({ round, region, showRegion, open, onToggle, onEdit, onVoid, o
             {formatDate(round.date)}
           </Typography>
           <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+            {/* Con la tabla angosta no se ve la columna de la ronda: el número va aquí */}
+            {round.fightNumber && (
+              <Box component="span" sx={onlyNarrow}>
+                Pelea {round.fightNumber} ·{' '}
+              </Box>
+            )}
             {formatTime(round.date)}
           </Typography>
         </TableCell>
 
         <TableCell sx={colExtra}>
           <Typography sx={{ fontWeight: 800 }} title={round.id}>
-            #{shortId(round.id)}
+            {round.fightNumber ? `Pelea ${round.fightNumber}` : `#${shortId(round.id)}`}
           </Typography>
           <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-            {round.bettorsCount} {round.bettorsCount === 1 ? 'apostador' : 'apostadores'}
+            {plural(round.bettorsCount, 'apuesta', 'apuestas')}
           </Typography>
         </TableCell>
 

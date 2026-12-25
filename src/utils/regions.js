@@ -15,7 +15,6 @@ export const REGIONS = {
     label: 'República Dominicana',
     layout: 'horizontal',
     sideLabels: { AZUL: 'Azul', BLANCO: 'Blanco' },
-    betLabels: { AZUL: 'Apostar Azul', BLANCO: 'Apostar Blanco' },
     country: 'DO', // con el que arranca el selector del teléfono
   },
   CUBA: {
@@ -23,7 +22,6 @@ export const REGIONS = {
     label: 'Cuba',
     layout: 'vertical',
     sideLabels: { AZUL: 'Azul Arriba', BLANCO: 'Blanco Abajo' },
-    betLabels: { AZUL: 'Apostar Arriba', BLANCO: 'Apostar Abajo' },
     country: 'CU',
   },
 };

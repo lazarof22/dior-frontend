@@ -1,18 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
+import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Drawer from '@mui/material/Drawer';
+import Snackbar from '@mui/material/Snackbar';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import { useTheme } from '@mui/material/styles';
 import Sidebar from './Sidebar';
 import TopbarDIOR from './TopbarDIOR';
+import BettorDialog from '@/components/bettors/BettorDialog';
 import { BankProvider } from '@/context/BankContext';
 import { NotificationsProvider } from '@/context/NotificationsContext';
 import { WhatsappProvider } from '@/context/WhatsappContext';
+import useRegion from '@/hooks/useRegion';
 
 /**
  * Estructura de la app autenticada: barra lateral + topbar persistente + contenido.
- * Aquí viven los estados de interfaz compartidos (buscador y diálogo "Crear Apuesta")
+ * Aquí viven los estados de interfaz compartidos (buscador y los diálogos "Nueva pelea" y "Agregar apostador")
  * que la página recibe con useOutletContext().
  */
 export default function AppLayout() {
@@ -23,17 +27,25 @@ export default function AppLayout() {
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [search, setSearch] = useState('');
-  const [create, setCreate] = useState({ open: false, side: 'AZUL' });
+  const [createOpen, setCreateOpen] = useState(false);
+  const [regionCode] = useRegion();
+  const [bettorState, setBettorState] = useState({ open: false, bettor: null }); // sin `bettor`, uno nuevo
+  const [agendaVersion, setAgendaVersion] = useState(0); // sube al guardar: las pantallas de la agenda se recargan
+  const [notice, setNotice] = useState({ open: false, message: '' });
 
-  // "Crear Apuesta" vive en el dashboard: desde otra pantalla (p. ej. Editar ronda) se vuelve a él y se abre el diálogo
-  const openCreate = useCallback(
-    (side = 'AZUL') => {
-      setCreate({ open: true, side });
-      if (!onDashboard) navigate('/');
-    },
-    [onDashboard, navigate],
-  );
-  const closeCreate = useCallback(() => setCreate((c) => ({ ...c, open: false })), []);
+  // "Nueva pelea" vive en el dashboard: desde otra pantalla (p. ej. Apostadores) se vuelve a él y se abre el diálogo
+  const openCreate = useCallback(() => {
+    setCreateOpen(true);
+    if (!onDashboard) navigate('/');
+  }, [onDashboard, navigate]);
+  const closeCreate = useCallback(() => setCreateOpen(false), []);
+
+  const openBettor = useCallback((bettor = null) => setBettorState({ open: true, bettor }), []);
+  const closeBettor = () => setBettorState((state) => ({ ...state, open: false }));
+  const notifyBettor = useCallback((message) => {
+    setAgendaVersion((version) => version + 1);
+    setNotice({ open: true, message });
+  }, []);
 
   // Al pasar a escritorio, el Drawer móvil debe cerrarse
   useEffect(() => {
@@ -41,8 +53,8 @@ export default function AppLayout() {
   }, [isDesktop]);
 
   const outletContext = useMemo(
-    () => ({ search, onSearch: setSearch, createOpen: create.open, createSide: create.side, openCreate, closeCreate }),
-    [search, create, openCreate, closeCreate],
+    () => ({ search, onSearch: setSearch, createOpen, openCreate, closeCreate, openBettor, notifyBettor, agendaVersion }),
+    [search, createOpen, openCreate, closeCreate, openBettor, notifyBettor, agendaVersion],
   );
 
   return (
@@ -70,11 +82,32 @@ export default function AppLayout() {
               <TopbarDIOR
                 showMenuButton={!isDesktop}
                 onMenu={() => setDrawerOpen(true)}
-                onCreate={() => openCreate()}
+                onAddBettor={() => openBettor()}
               />
               <Outlet context={outletContext} />
             </Box>
           </Box>
+
+          <BettorDialog
+            open={bettorState.open}
+            bettor={bettorState.bettor}
+            regionCode={regionCode}
+            onClose={closeBettor}
+            onSaved={(bettor) => {
+              closeBettor();
+              notifyBettor(bettorState.bettor ? `Se guardaron los cambios de ${bettor.name}.` : `${bettor.name} ya está en la agenda.`);
+            }}
+          />
+          <Snackbar
+            open={notice.open}
+            autoHideDuration={5000}
+            onClose={(_, reason) => reason !== 'clickaway' && setNotice((state) => ({ ...state, open: false }))}
+            anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+          >
+            <Alert severity="success" variant="filled" onClose={() => setNotice((state) => ({ ...state, open: false }))} sx={{ width: '100%', fontWeight: 600 }}>
+              {notice.message}
+            </Alert>
+          </Snackbar>
         </NotificationsProvider>
       </WhatsappProvider>
     </BankProvider>

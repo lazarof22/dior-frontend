@@ -1,6 +1,6 @@
 import { BANK_RATE, CURRENCIES, DEFAULT_CURRENCY, EXCHANGE_RATE, MAX_ENTRIES } from '@/config/app';
-import { normalizeSettlement } from '@/api/normalizers';
-import { buildMessages, phoneKey } from '@/utils/whatsappMessages';
+import { normalizeRound } from '@/api/normalizers';
+import { buildMessages, phoneKey } from './mockMessages';
 
 /**
  * Lógica de negocio del backend simulado (modo demo), sin tocar el almacenamiento ni axios:
@@ -89,6 +89,7 @@ export function validateRoundBody(body) {
     exchangeRate,
     winnerColor,
     entries: entries.map((entry) => ({
+      bettorId: entry.bettorId ?? null,
       bettorName: String(entry.bettorName).trim(),
       phone: String(entry.phone).trim(),
       selectedColor: upper(entry.selectedColor),
@@ -164,6 +165,7 @@ export function settle({ region, currency, exchangeRate, winnerColor, entries })
 
     const switched = sidesByPhone.get(identityOf(item)).size > 1;
     return {
+      bettorId: entry.bettorId ?? null,
       bettorName: entry.bettorName,
       phone: entry.phone,
       phoneE164: item.phoneE164,
@@ -199,11 +201,11 @@ export function settle({ region, currency, exchangeRate, winnerColor, entries })
 /* ───────────────────────── Mensajes de WhatsApp ───────────────────────── */
 
 /**
- * Mensajes que se mandarían para una ronda (la misma plantilla que muestra la vista previa), agrupados por
+ * Mensajes que se mandarían para una ronda (sin saldos: que cambien no es motivo para reenviar), agrupados por
  * teléfono: Map(teléfono → { phone, names, texts[], combined, ops[] }).
  */
 export function messagesByPhone(round) {
-  const settlement = normalizeSettlement(round);
+  const settlement = normalizeRound(round);
   const map = new Map();
   buildMessages(settlement).forEach((message) => {
     const key = phoneKey(message.ops[0]);
@@ -248,11 +250,12 @@ function resendReasons(before, after, previous, next) {
 /**
  * A quién se reenvía WhatsApp si la ronda guardada (`before`) pasa a `after` (ambas en la forma del backend):
  * { resend: [{ phone, reasons }], unchanged, removed: [{ phone, bettorNames }] }.
- * Solo se reenvía a los teléfonos cuyo mensaje cambia; quien sale de la ronda no recibe nada.
+ * Solo se reenvía a los teléfonos cuyo mensaje cambia; quien sale de la ronda no recibe nada. Corregir solo el
+ * número de la pelea no reenvía.
  */
 export function diffMessages(before, after) {
   const previous = messagesByPhone(before);
-  const next = messagesByPhone(after);
+  const next = messagesByPhone({ ...after, fightNumber: before.fightNumber });
   const resend = [];
   const removed = [];
   let unchanged = 0;
@@ -271,4 +274,4 @@ export function diffMessages(before, after) {
 }
 
 /** Cuántos mensajes de WhatsApp genera una ronda (uno por apuesta; quien se viró recibe uno solo). */
-export const countMessages = (round) => buildMessages(normalizeSettlement(round)).length;
+export const countMessages = (round) => buildMessages(normalizeRound(round)).length;

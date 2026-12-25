@@ -13,7 +13,6 @@ import { colors } from '@/theme/palette';
 import {
   MESSAGE_TYPES,
   MESSAGE_TYPE_LABEL,
-  buildMessages,
   countByType,
   unsendableOperations,
 } from '@/utils/whatsappMessages';
@@ -32,7 +31,7 @@ function WhatsAppText({ text }) {
 
 /**
  * Un mensaje real de WhatsApp (texto exacto) en su burbuja, con el destinatario debajo.
- * Se reutiliza en la vista previa de "Crear apuesta" y en la de "Editar ronda".
+ * Se reutiliza en la vista previa de "Nueva pelea" y en la de "Editar ronda".
  */
 export function WhatsAppBubble({ message }) {
   const recipient = message.names.join(', ');
@@ -65,7 +64,7 @@ export function WhatsAppBubble({ message }) {
       </Box>
       <Typography variant="caption" sx={{ display: 'block', mt: 0.5, textAlign: 'right', color: 'text.secondary' }}>
         Para: {message.phone}
-        {recipient ? ` · ${recipient}` : ''} · {message.label}
+        {recipient ? ` · ${recipient}` : ''} · {MESSAGE_TYPE_LABEL[message.type]}
       </Typography>
     </Box>
   );
@@ -89,13 +88,10 @@ export function ChatBackdrop({ children, sx }) {
 }
 
 /**
- * Vista previa de los mensajes REALES que enviará el backend: una burbuja por mensaje (agrupados por
- * teléfono: quien apostó a los dos colores recibe uno solo) y el contador de cuántos se mandarán.
- * Las plantillas viven en `utils/whatsappMessages.js`; aquí solo se pintan.
- * Con `correction`, cada mensaje lleva `⚠️ CORRECCIÓN` como primera línea.
+ * Vista previa de los mensajes REALES que enviará el backend, con el texto que él mismo arma: una burbuja por
+ * mensaje (quien apostó a los dos colores recibe uno solo) y el contador de cuántos se mandarán.
  */
-export default function WhatsAppPreview({ settlement, correction = false }) {
-  const messages = useMemo(() => buildMessages(settlement, { correction }), [settlement, correction]);
+export default function WhatsAppPreview({ messages, settlement }) {
   const counts = useMemo(() => countByType(messages), [messages]);
   const skipped = useMemo(() => unsendableOperations(settlement), [settlement]);
 

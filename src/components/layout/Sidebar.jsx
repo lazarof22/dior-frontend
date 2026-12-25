@@ -17,6 +17,7 @@ import ErrorOutlineRounded from '@mui/icons-material/ErrorOutlineRounded';
 import EventRounded from '@mui/icons-material/EventRounded';
 import HomeRounded from '@mui/icons-material/HomeRounded';
 import KeyboardArrowDownRounded from '@mui/icons-material/KeyboardArrowDownRounded';
+import PeopleAltRounded from '@mui/icons-material/PeopleAltRounded';
 import WhatsApp from '@mui/icons-material/WhatsApp';
 import GlassCard from '@/components/common/GlassCard';
 import StatusDot from '@/components/common/StatusDot';
@@ -24,7 +25,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useBank } from '@/context/BankContext';
 import { useWhatsapp } from '@/context/WhatsappContext';
 import useRegion from '@/hooks/useRegion';
-import { WHATSAPP_PATH } from '@/config/app';
+import { BETTORS_PATH, WHATSAPP_PATH } from '@/config/app';
 import { colors } from '@/theme/palette';
 import { initials, scrollToId } from '@/utils/format';
 import { REGION_LIST } from '@/utils/regions';
@@ -189,6 +190,12 @@ export default function Sidebar({ onNavigate, variant = 'permanent' }) {
           </List>
         </Collapse>
 
+        <NavItem
+          icon={<PeopleAltRounded />}
+          label="Apostadores"
+          selected={pathname.startsWith(BETTORS_PATH)}
+          onClick={run(() => navigate(BETTORS_PATH))}
+        />
         <NavItem icon={<EmojiEventsRounded />} label="Historial" onClick={run(goTo('historial'))} />
         <NavItem
           icon={<AccountBalanceRounded />}

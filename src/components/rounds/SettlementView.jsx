@@ -48,7 +48,7 @@ export function currencyLabel({ currency, exchangeRate }) {
  * Liquidación de una ronda tal como la devuelve el backend (`calculate` o `edit/preview`):
  * cabecera con ganador y moneda, totales, aviso de solvencia, lista de jugadas (monto escrito vs monto real,
  * GANÓ / PERDIÓ / "Se viró") y Ganancia del Banco. Los importes están en la moneda de la ronda.
- * Lo usan la previsualización de "Crear apuesta" y la de "Editar ronda".
+ * Lo usan la previsualización de "Nueva pelea" y la de "Editar ronda".
  */
 export default function SettlementView({ settlement, region, title, subtitle, headingLevel = 'h3' }) {
   const { operations, bankProfit, totalBet, totalNet, totalLost, netMargin, solvencyWarning, winner, currency, exchangeRate } = settlement;

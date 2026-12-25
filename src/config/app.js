@@ -22,6 +22,7 @@ export const BANK_POLL_MS = 30_000; // refresco automático del contador en vivo
 
 // WhatsApp: cada cuánto se consulta la conexión (el QR caduca en segundos, por eso `linking` es corto)
 export const WHATSAPP_PATH = '/whatsapp';
+export const BETTORS_PATH = '/apostadores';
 export const WHATSAPP_POLL_MS = { background: 30_000, page: 10_000, linking: 3_000 };
 
 /**
@@ -39,6 +40,7 @@ export const AMOUNT_DECIMALS = 2; // los montos tienen centavos, no más
 
 export const REASON_MAX = 200; // longitud máxima del motivo al anular o editar una ronda
 export const MAX_ENTRIES = 1000; // jugadas por ronda que acepta el backend
+export const MAX_FIGHT_NUMBER = 9999;
 
 // "Distribuir" exige la foto de la apuesta (JPG, PNG o WEBP, máximo 10 MB).
 export const PHOTO_REQUIRED = true;
@@ -54,5 +56,5 @@ export const STORAGE_KEYS = {
   region: 'dior.region',
   lastRate: 'dior.lastExchangeRate', // último tipo de cambio usado (solo para precargar el campo)
   editRound: 'dior.editRound', // ronda que se está editando (sessionStorage; no hay GET /api/rounds/:id)
-  mockDb: 'dior.mock.db.v2',
+  mockDb: 'dior.mock.db.v3',
 };

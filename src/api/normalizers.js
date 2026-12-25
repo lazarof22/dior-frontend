@@ -26,6 +26,7 @@ export function normalizeEntry(entry, index = 0) {
 
   return {
     id: String(entry?.id ?? `n${index + 1}`),
+    bettorId: entry?.bettorId ?? null, // null = jugada cargada sin la agenda
     name: String(entry?.bettorName ?? ''),
     phone: String(entry?.phone ?? ''),
     phoneE164: entry?.phoneE164 ?? null,
@@ -88,6 +89,9 @@ export function normalizeRound(round) {
   return {
     ...settlement,
     id: String(round?.id ?? ''),
+    // Las rondas anteriores a la agenda no tienen número ni día de pelea
+    fightNumber: round?.fightNumber ?? null,
+    fightDate: round?.fightDate ?? null,
     date: round?.createdAt ?? null,
     revision: Number.isInteger(revision) ? revision : null,
     editedAt: round?.editedAt ?? null,
@@ -114,6 +118,45 @@ export function normalizeBank(data) {
     updatedAt: data?.updatedAt ?? null,
   };
 }
+
+/** Apostador de la agenda. */
+export const normalizeBettor = (bettor) => ({
+  id: String(bettor?.id ?? ''),
+  name: String(bettor?.name ?? ''),
+  phone: String(bettor?.phone ?? ''),
+  active: bettor?.active !== false,
+});
+
+/** Saldo de un apostador en una moneda: positivo = va arriba. */
+export const normalizeBalance = (balance) => ({ today: money(balance?.today), week: money(balance?.week), total: money(balance?.total) });
+
+/** Pelea del historial de un apostador, con sus apuestas y lo que ganó o perdió (`net`). */
+export const normalizeBettorFight = (fight) => ({
+  roundId: String(fight?.roundId ?? ''),
+  number: fight?.fightNumber ?? null,
+  date: fight?.fightDate ?? null,
+  region: fight?.region ?? null,
+  currency: toCurrency(fight?.currency),
+  winner: upper(fight?.winnerColor),
+  net: money(fight?.net),
+  bets: (fight?.bets ?? []).map((bet) => ({
+    id: String(bet?.entryId ?? ''),
+    side: upper(bet?.selectedColor),
+    amount: money(bet?.amountBet),
+    won: upper(bet?.status) === 'WON',
+    net: money(bet?.net),
+  })),
+});
+
+/** Mensajes de WhatsApp con el texto exacto que arma el backend, listos para pintar. */
+export const normalizeMessages = (messages) =>
+  (messages ?? []).map((message, index) => ({
+    key: `${message?.phone}-${index}`,
+    type: upper(message?.type),
+    phone: String(message?.phone ?? ''),
+    names: (message?.bettorNames ?? []).map(String),
+    text: String(message?.caption ?? ''),
+  }));
 
 /** `messages` de una edición: a quién se reenvía (con motivos), cuántos quedan igual y quién sale. */
 export function normalizeEditMessages(data) {

@@ -78,6 +78,11 @@ function PhoneForm({ round, entry, onClose, onFixed }) {
               helperText={typed !== '' ? problem : undefined}
             />
           </Box>
+          {entry.bettorId && (
+            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+              También se corrige en la agenda, para las próximas peleas.
+            </Typography>
+          )}
           {others > 0 && (
             <Typography variant="caption" sx={{ color: 'text.secondary' }}>
               Este número figura en {plural(others, 'jugada más', 'jugadas más')} de la ronda: aquí se corrige solo esta.

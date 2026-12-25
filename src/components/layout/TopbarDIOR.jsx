@@ -49,12 +49,12 @@ const glassPill = {
 
 /**
  * Barra superior persistente (Readme §3.2):
- *  - logotipo DIOR a la izquierda (+ botón "Crear Apuesta")
+ *  - logotipo DIOR a la izquierda (+ botón "Agregar apostador")
  *  - a la derecha, píldora de alto contraste con el banco acumulado en tiempo real (USD y CUP)
  *  - campana de notificaciones y menú del operador
- *  - si no entra todo en una fila (menos de `lg`), el banco y "Crear Apuesta" bajan juntos a la segunda
+ *  - si no entra todo en una fila (menos de `lg`), el banco y "Agregar apostador" bajan juntos a la segunda
  */
-export default function TopbarDIOR({ onMenu, showMenuButton = false, onCreate }) {
+export default function TopbarDIOR({ onMenu, showMenuButton = false, onAddBettor }) {
   const { operator, logout } = useAuth();
   const { balances, loading } = useBank();
   const { items, unread, markAllRead } = useNotifications();
@@ -87,12 +87,13 @@ export default function TopbarDIOR({ onMenu, showMenuButton = false, onCreate })
           <DiorLogo size="sm" />
         </Box>
 
-        {/* Crear apuesta (mismo lugar y estilo que el botón "Deposit" de la imagen) */}
+        {/* Agregar apostador (mismo lugar y estilo que el botón "Deposit" de la imagen) */}
         <Button
           variant="contained"
           color="primary"
           size="large"
-          onClick={() => onCreate?.()}
+          onClick={() => onAddBettor?.()}
+          aria-label="Agregar apostador"
           endIcon={
             <Box
               component="span"
@@ -103,8 +104,8 @@ export default function TopbarDIOR({ onMenu, showMenuButton = false, onCreate })
           }
           sx={{ height: 46, pl: { xs: 1.75, sm: 3 }, pr: { xs: 1, sm: 1.5 }, order: { xs: 12, lg: 0 }, '& .MuiButton-endIcon': { ml: { xs: 0.75, sm: 1 } } }}
         >
-          <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>Crear Apuesta</Box>
-          <Box component="span" sx={{ display: { sm: 'none' } }}>Crear</Box>
+          <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>Agregar apostador</Box>
+          <Box component="span" sx={{ display: { sm: 'none' } }}>Agregar</Box>
         </Button>
 
         <Box sx={{ flexGrow: 1 }} />

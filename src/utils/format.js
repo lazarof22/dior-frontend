@@ -36,6 +36,12 @@ export const formatDate = (input) => {
   return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${String(d.getFullYear()).slice(-2)}`;
 };
 
+/** Día sin hora "2024-03-13" → "13/03/24" (sin pasar por Date: la zona horaria lo correría un día) */
+export const formatDay = (day) => {
+  const [year, month, date] = String(day ?? '').split('-');
+  return date ? `${date}/${month}/${year.slice(-2)}` : '—';
+};
+
 /** ISO → "13/03/24 14:32" */
 export const formatDateTime = (input) => {
   const d = new Date(input);

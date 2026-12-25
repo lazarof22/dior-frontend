@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Checkbox from '@mui/material/Checkbox';
@@ -18,7 +18,7 @@ import { ChatBackdrop, WhatsAppBubble } from './WhatsAppPreview';
 import { CURRENCIES, REASON_MAX } from '@/config/app';
 import { colors } from '@/theme/palette';
 import { formatMoney, formatSigned, plural, round2, samePhone } from '@/utils/format';
-import { buildMessages, reasonLabel } from '@/utils/whatsappMessages';
+import { reasonLabel } from '@/utils/whatsappMessages';
 
 const RESEND_STEP = 10; // teléfonos que se pintan de una vez
 
@@ -95,14 +95,12 @@ function BankImpact({ bank }) {
   );
 }
 
-/** A quién se le reenvía (con el motivo de cada reenvío), cuántos mensajes quedan igual y quién sale de la ronda. */
-function MessagesImpact({ messages, settlement }) {
+/** A quién se le reenvía (con el motivo de cada reenvío), cuántos teléfonos quedan igual y quién sale de la ronda. */
+function MessagesImpact({ messages, previews }) {
   const { resend, unchanged, removed } = messages;
-  // El texto exacto que recibiría cada teléfono, con "⚠️ CORRECCIÓN" como primera línea
-  const corrections = useMemo(() => buildMessages(settlement, { correction: true }), [settlement]);
   const [limit, setLimit] = useState(RESEND_STEP);
 
-  const bubblesFor = (phone) => corrections.filter((message) => samePhone(message.phoneE164 ?? message.phone, phone) || samePhone(message.phone, phone));
+  const bubblesFor = (phone) => previews.filter((message) => samePhone(message.phone, phone));
   const totalBubbles = resend.reduce((total, item) => total + bubblesFor(item.phone).length, 0);
 
   return (
@@ -119,7 +117,7 @@ function MessagesImpact({ messages, settlement }) {
           </Typography>
           <Typography variant="caption" data-testid="edit-message-counts" role="status" sx={{ color: 'text.secondary' }}>
             {plural(resend.length, 'teléfono recibe', 'teléfonos reciben')} corrección
-            {totalBubbles > 0 ? ` (${plural(totalBubbles, 'mensaje', 'mensajes')})` : ''} · {plural(unchanged, 'mensaje queda', 'mensajes quedan')} igual
+            {totalBubbles > 0 ? ` (${plural(totalBubbles, 'mensaje', 'mensajes')})` : ''} · {plural(unchanged, 'teléfono queda', 'teléfonos quedan')} igual
             {removed.length > 0 ? ` · ${plural(removed.length, 'teléfono sale', 'teléfonos salen')} de la ronda` : ''}
           </Typography>
         </Box>
@@ -179,7 +177,7 @@ function MessagesImpact({ messages, settlement }) {
       {/* Sin cambios */}
       <Typography variant="body2" data-testid="unchanged-count" sx={{ mt: 1.5, color: 'text.secondary' }}>
         <CheckCircleRounded sx={{ fontSize: 16, mr: 0.75, verticalAlign: 'text-bottom', color: 'success.main' }} />
-        <strong>{unchanged}</strong> {unchanged === 1 ? 'mensaje no cambia' : 'mensajes no cambian'}: esos teléfonos no recibirán nada.
+        <strong>{unchanged}</strong> {unchanged === 1 ? 'teléfono no cambia y no recibirá nada' : 'teléfonos no cambian y no recibirán nada'}.
       </Typography>
 
       {/* Quienes salen */}
@@ -213,7 +211,7 @@ function MessagesImpact({ messages, settlement }) {
 /**
  * Paso 2 de "Editar ronda": la vista previa que devuelve POST /api/rounds/:id/edit/preview (todavía no se
  * guardó nada) y la confirmación explícita. Muestra el nuevo cálculo (con aviso de solvencia), el banco
- * antes → después por moneda, a quién se reenvía WhatsApp y por qué, cuántos mensajes quedan igual y
+ * antes → después por moneda, a quién se reenvía WhatsApp y por qué, cuántos teléfonos quedan igual y
  * quién sale de la ronda. "Confirmar edición" solo se habilita al marcar la casilla; el motivo es opcional.
  *
  * `alert` es el aviso del intento de guardado (revisión vencida, ronda anulada, error del servidor).
@@ -221,7 +219,7 @@ function MessagesImpact({ messages, settlement }) {
 export default function EditPreviewPanel({ preview, region, confirming, alert, onBack, onConfirm }) {
   const [confirmed, setConfirmed] = useState(false);
   const [reason, setReason] = useState('');
-  const { settlement, bank, messages } = preview;
+  const { settlement, bank, messages, previews } = preview;
 
   return (
     <Box data-testid="edit-preview">
@@ -234,7 +232,7 @@ export default function EditPreviewPanel({ preview, region, confirming, alert, o
       />
 
       <BankImpact bank={bank} />
-      <MessagesImpact messages={messages} settlement={settlement} />
+      <MessagesImpact messages={messages} previews={previews} />
 
       {/* Confirmación */}
       <Box

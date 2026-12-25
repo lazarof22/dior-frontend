@@ -47,10 +47,15 @@ Depurar en Chrome desde VS Code: con `npm run dev` en marcha, pulsa **F5** (conf
 - **Login** de operador único (sin registro ni recuperación de contraseña).
 - **Banco acumulado (5 %)** en vivo en la barra superior, en **USD y CUP**.
 - Pestañas **República Dominicana** y **Cuba** (cada una con su historial).
-- **Crear Apuesta** → **moneda (CUP | USD)** → filas dinámicas de apostadores → ganador → **Realizar Cálculos** → resultados con
-  badges **GANÓ** (verde, neto = monto − 5 %) y **PERDIÓ** (rojo) → **vista previa de los 3 mensajes de WhatsApp** →
-  **Subir foto de la apuesta** → **Distribuir**.
-  Al distribuir se actualiza el contador del banco y la ronda aparece en el historial.
+- **Apostadores** (menú lateral): la agenda. **Agregar apostador** (barra superior), editar, buscar y desactivar. No puede haber
+  dos con el mismo nombre ni con el mismo teléfono. Al abrir uno se ve su **historial**: saldo de hoy, de la semana (desde el
+  lunes) y total, con USD y CUP por separado, y sus peleas.
+- **Nueva pelea** → **pegar la lista de WhatsApp** (o cargar las filas a mano) → revisar → ganador → **Realizar Cálculos** →
+  resultados y **texto exacto de cada mensaje** → **Subir foto de la apuesta** → **Distribuir**.
+  - La lista no dice la moneda: hay que elegirla antes de leer. El ganador se propone por la columna de «Ganó».
+  - Un nombre que no está en la agenda se resuelve ahí mismo (elegir un parecido o agregarlo) y vale para todas sus filas.
+  - Una línea que no se entiende nunca se descarta sola: hay que cargarla a mano o descartarla para poder calcular.
+  - El **número de pelea** es el siguiente del día si se deja vacío.
 - Cada monto se escribe en **USD o en CUP** (selector dentro del campo *Monto*). Un monto en pesos pasa la ronda a CUP; los
   dólares de esa ronda se convierten con el **cambio**, que solo se pide si hay alguno.
 - **WhatsApp** (menú lateral): estado del teléfono que envía, código QR para vincularlo, reconectar, desvincular y cola de
@@ -113,7 +118,7 @@ cierra la sesión y vuelve al login. Los errores se muestran con el campo `messa
 | -------- | -------- | ----------------------------------------------------- |
 | `POST /api/auth/operator-login` | `{ username, password }` | `{ token (accessToken, access_token), operator (user): { name (nombre), username } }` |
 | `GET /api/bank/summary` | — | `{ total (bankTotal, accumulated, balance, amount) }`, opcionalmente dentro de `{ data: … }` |
-| `POST /api/rounds/calculate` | `{ region, winner, bettors: [{ name, phone, amount, side }] }` | `{ operations (results, items, bettors): [{ name, phone, amount, side, won (result: "WON"), net, lost }], bankProfit (bank_profit), calculationId? }` |
+| `POST /api/rounds/calculate` (el panel ya no lo usa: ver `preview`) | `{ region, winner, bettors: [{ name, phone, amount, side }] }` | `{ operations (results, items, bettors): [{ name, phone, amount, side, won (result: "WON"), net, lost }], bankProfit (bank_profit), calculationId? }` |
 | `POST /api/rounds/distribute` | `multipart/form-data`: `photo` (archivo), `region`, `winner`, `bettors` (JSON en texto), `calculationId?` | `{ roundId (id), messagesSent (sent), bankTotal (bank_total), message }` |
 | `GET /api/rounds/history?region=RD\|CUBA` | — | Lista `[…]`, o `{ rounds (history, items) }`, o separada por región `{ RD: […], CUBA: […] }`. Cada ronda: `{ id, date (createdAt), winner (winnerSide), totalBet (total_bet), bankProfit (bank_profit), bettorsCount (participants), status ("COMPLETED"/"CANCELLED", también "DISTRIBUIDA"/"CANCELADA"), photoUrl? }` |
 
@@ -140,16 +145,16 @@ previa de los 3 mensajes de WhatsApp. El Readme **no define el JSON exacto**, as
 | --- | ---------------------------------- |
 | **Moneda de la ronda** | `calculate` y `distribute` envían `currency: "CUP"` o `"USD"` (en `distribute` va como un campo más del `multipart`). La respuesta puede devolver `currency`; si no, se usa la elegida. Una ronda del historial sin `currency` cuenta como **USD**. |
 | **Moneda de cada monto** | Cada jugada envía `amountBet` tal como se escribió y `amountCurrency: "USD"` o `"CUP"` (CUP solo en rondas en CUP). El backend convierte los dólares con `exchangeRate`, que solo se envía si hay alguno, y devuelve `rawAmount` + `amountCurrency` (lo escrito) y `amountBet` (monto real en la moneda de la ronda). **Requiere el backend con la migración `009_amount_currency`.** |
+| **Apostadores** | `GET` y `POST /api/bettors`, `PATCH /api/bettors/:id` y `GET /api/bettors/:id/history` (`src/api/bettors.api.js`). |
+| **Nueva pelea** | `POST /api/rounds/parse-list` lee la lista pegada y `POST /api/rounds/preview` calcula y devuelve el texto de cada mensaje. Las jugadas llevan `bettorId`; `preview`, `distribute` y `PUT` aceptan `fightNumber`. |
 | **WhatsApp** | `GET /api/whatsapp/status` y `/outbox`, `POST /api/whatsapp/reconnect` y `/unlink`, `POST /api/rounds/:id/resend` y `PATCH /api/rounds/:id/entries/:entryId/phone`. Los códigos de `whatsappError` se traducen en `src/utils/whatsappErrors.js`. |
 | **Banco en CUP y USD** | `GET /api/bank/summary`: se lee `balances: { CUP, USD }`, o `totalBalance: { CUP, USD }`, o campos planos (`totalBalanceCUP`, `totalBalanceUSD`). Si solo llega un `totalBalance` numérico se toma como USD y el CUP queda en 0. |
 | **"Se vira (Ambos bandos)"** | El frontend lo detecta solo: mismo teléfono (se ignoran espacios, guiones y el prefijo de país) en lados opuestos. Si el backend marca la jugada (`virado: true`, `isVirado: true` o `status: "VIRADO"`) también se respeta. |
-| **Mensajes de WhatsApp** | Si cada jugada trae `message` (el texto exacto que enviará el backend) la vista previa lo muestra tal cual. Si no, arma el texto con las plantillas de **`src/utils/whatsappMessages.js`**. |
+| **Mensajes de WhatsApp** | El texto lo arma siempre el backend (`messages` en `preview`, `previews` en `edit/preview`) y el panel lo muestra tal cual. |
 
-**Vista previa de los 3 mensajes** (`WhatsAppPreview.jsx`, dentro de los resultados): pestañas **GANÓ**, **PERDIÓ** y
-**SE VIRA** con el número de destinatarios de cada formato y una burbuja estilo WhatsApp con el texto. Quien se vira recibe
-**un solo mensaje** con sus dos jugadas y el resultado neto. Si nadie recibe un formato en esa ronda, se muestra un
-ejemplo. **Las plantillas actuales son provisionales**: para usar la redacción exacta del backend edita únicamente
-`src/utils/whatsappMessages.js` (o devuelve `message` en cada jugada y no hace falta tocar nada).
+**Vista previa de los mensajes** (`WhatsAppPreview.jsx`, dentro de los resultados): pestañas **GANÓ**, **PERDIÓ** y
+**SE VIRA** con el número de destinatarios de cada formato y una burbuja estilo WhatsApp con el texto exacto que arma el
+backend, incluidos el número de pelea y los saldos. Quien se vira recibe **un solo mensaje** con sus jugadas y el resultado neto.
 
 ---
 
@@ -173,20 +178,22 @@ dior-frontend/
     │   ├── axiosClient.js    # instancia Axios (VITE_API_URL, Bearer, manejo de 401)
     │   ├── auth.api.js       # operatorLogin
     │   ├── rounds.api.js     # banco, cálculo, distribución, historial, editar, anular, reenviar y corregir teléfono
+    │   ├── bettors.api.js    # agenda e historial de cada apostador
     │   ├── whatsapp.api.js   # estado, cola, reconectar y desvincular
     │   └── mock/             # backend simulado (solo modo demo)
     ├── context/              # AuthContext · BankContext (refresco cada 30 s) · WhatsappContext · NotificationsContext
     ├── pages/
     │   ├── OperatorLoginPage.jsx
-    │   ├── DashboardPage.jsx · EditRoundPage.jsx
+    │   ├── DashboardPage.jsx · EditRoundPage.jsx · BettorsPage.jsx · BettorPage.jsx
     │   └── WhatsappPage.jsx
     ├── components/
     │   ├── layout/           # AppLayout · Sidebar · TopbarDIOR · ProtectedRoute
     │   ├── dashboard/        # EventHeroCard · BetSummaryCard · TotalAssetCard · AssetDonut
-    │   ├── rounds/           # CreateRoundPanel · CreateRoundDialog · ResultsPreview · WhatsAppPreview · PhotoDropzone · HistoryTable
+    │   ├── rounds/           # CreateRoundPanel · CreateRoundDialog · RoundForm · PasteListBox · ResultsPreview · WhatsAppPreview · PhotoDropzone · HistoryTable
+    │   ├── bettors/          # BettorDialog · BettorField
     │   └── common/           # DiorLogo · GlassCard · SideSelector
-    ├── hooks/                # useRegion · useCountdown · useCountUp
-    ├── utils/                # format (dinero y moneda, fechas…) · regions · session · virado ("Se vira") · whatsappMessages (textos de la vista previa)
+    ├── hooks/                # useAgenda · useRegion · useCountdown · useCountUp
+    ├── utils/                # format (dinero y moneda, fechas…) · regions · session · virado ("Se vira") · whatsappMessages (nombres de los tipos de mensaje) · bettorName
     ├── config/               # app.js (constantes y .env) · events.js (eventos de ejemplo)
     └── assets/event-hero.jpg
 ```
@@ -202,7 +209,7 @@ origen documentado; `diorTheme.js` los convierte en el tema de MUI (`createTheme
 
 | Token (`colors.*`) | Hex       | Uso                                                       |
 | ------------------ | --------- | --------------------------------------------------------- |
-| `mint`             | `#22E5B9` | `primary.main` · botón principal ("Crear Apuesta")        |
+| `mint`             | `#22E5B9` | `primary.main` · botón principal ("Agregar apostador")    |
 | `aqua`             | `#31F9E7` | `primary.light` · botón "Apostar Arriba"                  |
 | `emerald`          | `#019371` | `primary.dark`                                            |
 | `green`            | `#15EF8E` | `success.main` · ganadores                                |

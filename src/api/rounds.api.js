@@ -1,7 +1,9 @@
 import axiosClient from './axiosClient';
 import {
   normalizeBank,
+  normalizeBettor,
   normalizeEditMessages,
+  normalizeMessages,
   normalizeRound,
   normalizeSettlement,
   toCurrency,
@@ -32,12 +34,14 @@ export function newIdempotencyKey() {
 /* ───────────────────────── Cuerpo de la petición ───────────────────────── */
 
 /**
- * Cuerpo común de `calculate`, de `edit/preview` y de `PUT`, y base de `distribute`.
- * `request` = { region, winner, currency, exchangeRate, bettors: [{ name, phone, side, amount, currency }] }
+ * Cuerpo común de `preview`, de `edit/preview` y de `PUT`, y base de `distribute`.
+ * `request` = { region, winner, currency, exchangeRate, fightNumber, bettors: [{ bettorId, name, phone, side, amount, currency }] }.
+ * `bettorId` es el apostador de la agenda (el backend toma de ahí nombre y teléfono) y falta en las rondas
+ * anteriores a ella; sin `fightNumber` el backend usa el siguiente del día. El resto,
  * con `amount` tal como lo escribió el operador, `currency` la moneda de ese monto (USD si falta) y
  * `exchangeRate` numérico (solo CUP con algún monto en dólares).
  */
-function toRoundBody({ region, winner, bettors, currency, exchangeRate }) {
+function toRoundBody({ region, winner, bettors, currency, exchangeRate, fightNumber }) {
   const code = toCurrency(currency);
   const body = { region: upper(region), currency: code };
 
@@ -47,8 +51,10 @@ function toRoundBody({ region, winner, bettors, currency, exchangeRate }) {
     body.exchangeRate = rate;
   }
 
+  if (fightNumber != null) body.fightNumber = fightNumber;
   body.winnerColor = upper(winner);
   body.entries = (bettors ?? []).map((bettor) => ({
+    ...(bettor?.bettorId ? { bettorId: bettor.bettorId } : {}),
     bettorName: String(bettor?.name ?? '').trim(),
     phone: String(bettor?.phone ?? '').trim(),
     selectedColor: upper(bettor?.side),
@@ -84,14 +90,39 @@ export async function getBankSummary() {
 /* ───────────────────────── Cálculo ───────────────────────── */
 
 /**
- * POST /api/rounds/calculate  (no escribe nada)
- * → liquidación normalizada: { region, currency, exchangeRate, winner, operations[], totalBet, totalPaid,
- *   bankProfit, netMargin, solvencyWarning, totalNet, totalLost }
+ * POST /api/rounds/preview  (no escribe nada)
+ * → { calculation, fightNumber, messages }: la liquidación normalizada ({ region, currency, exchangeRate, winner,
+ *   operations[], totalBet, totalPaid, bankProfit, netMargin, solvencyWarning, totalNet, totalLost }), el número
+ *   que llevará la pelea y el texto exacto de cada mensaje, con los saldos de cada apostador.
  */
-export async function calculateRound(request) {
-  const { data } = await axiosClient.post('/api/rounds/calculate', toRoundBody(request));
-  assertPesosUnderstood(request, data?.entries);
-  return normalizeSettlement(data, fromRequest(request));
+export async function previewRound(request) {
+  const { data } = await axiosClient.post('/api/rounds/preview', toRoundBody(request));
+  assertPesosUnderstood(request, data?.settlement?.entries);
+  return {
+    calculation: normalizeSettlement(data?.settlement, fromRequest(request)),
+    fightNumber: data?.fightNumber ?? null,
+    messages: normalizeMessages(data?.messages),
+  };
+}
+
+/**
+ * POST /api/rounds/parse-list { text }: lee la lista de WhatsApp y busca cada nombre en la agenda.
+ * → { winner: 'AZUL' | 'BLANCO' | '', pairs: [{ line, raw, up, down }], issues: [{ line, raw, reason }] }
+ * Cada lado es { name, amount, bettor | null, suggestions[] }. Lo que no se entiende llega en `issues`.
+ */
+export async function parseBetList(text) {
+  const { data } = await axiosClient.post('/api/rounds/parse-list', { text });
+  const side = (value) => ({
+    name: String(value?.name ?? ''),
+    amount: toNumber(value?.amount),
+    bettor: value?.bettor ? normalizeBettor(value.bettor) : null,
+    suggestions: (value?.suggestions ?? []).map(normalizeBettor),
+  });
+  return {
+    winner: upper(data?.winnerColor),
+    pairs: (data?.pairs ?? []).map((pair) => ({ line: pair.line, raw: pair.raw, up: side(pair.up), down: side(pair.down) })),
+    issues: data?.issues ?? [],
+  };
 }
 
 /* ───────────────────────── Distribución ───────────────────────── */
@@ -99,6 +130,7 @@ export async function calculateRound(request) {
 /**
  * POST /api/rounds/distribute  (multipart/form-data)
  * Campos: photo (JPG/PNG/WEBP ≤ 10 MB), region, currency, exchangeRate (solo CUP con montos en USD, texto), winnerColor,
+ * fightNumber (opcional),
  * entries (JSON en texto). La cabecera `Idempotency-Key` es obligatoria: el que llama genera UNA clave
  * por intento de distribución y la reutiliza si reintenta lo mismo (así el backend no duplica la ronda).
  * → { replayed, queued, bank, round }
@@ -112,6 +144,7 @@ export async function distributeRound({ photo, idempotencyKey, ...request }) {
   form.append('region', body.region);
   form.append('currency', body.currency);
   if (body.exchangeRate != null) form.append('exchangeRate', String(body.exchangeRate));
+  if (body.fightNumber != null) form.append('fightNumber', String(body.fightNumber));
   form.append('winnerColor', body.winnerColor);
   form.append('entries', JSON.stringify(body.entries));
 
@@ -209,7 +242,8 @@ export async function correctEntryPhone(roundId, entryId, phone) {
 
 /**
  * POST /api/rounds/:id/edit/preview  (no escribe nada; mismo cuerpo que calculate)
- * → { roundId, revision, settlement, bank: { before, after, delta }, messages: { resend, unchanged, removed } }
+ * → { roundId, revision, settlement, bank: { before, after, delta }, messages: { resend, unchanged, removed }, previews }
+ * `previews` es el texto exacto de cada corrección que se enviará.
  */
 export async function previewRoundEdit(id, request) {
   const { data } = await axiosClient.post(`/api/rounds/${encodeURIComponent(id)}/edit/preview`, toRoundBody(request));
@@ -225,6 +259,7 @@ export async function previewRoundEdit(id, request) {
       delta: normalizeBank(data?.bank?.delta),
     },
     messages: normalizeEditMessages(data?.messages),
+    previews: normalizeMessages(data?.previews),
   };
 }
 

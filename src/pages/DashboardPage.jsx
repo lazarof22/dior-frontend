@@ -10,7 +10,7 @@ import Tabs from '@mui/material/Tabs';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
 import PlaceRounded from '@mui/icons-material/PlaceRounded';
-import BetSummaryCard from '@/components/dashboard/BetSummaryCard';
+import BetSummaryCard, { NewFightButton } from '@/components/dashboard/BetSummaryCard';
 import EventHeroCard from '@/components/dashboard/EventHeroCard';
 import TotalAssetCard from '@/components/dashboard/TotalAssetCard';
 import CreateRoundDialog from '@/components/rounds/CreateRoundDialog';
@@ -35,7 +35,7 @@ import { REGION_LIST, REGIONS } from '@/utils/regions';
  * (GET /api/rounds/history) desde donde se edita o se anula cada ronda.
  */
 export default function DashboardPage() {
-  const { search, onSearch, createOpen, createSide, openCreate, closeCreate } = useOutletContext();
+  const { search, onSearch, createOpen, openCreate, closeCreate } = useOutletContext();
   const { refresh: refreshBank, moved, loading: bankLoading } = useBank();
   const { push } = useNotifications();
   const navigate = useNavigate();
@@ -226,6 +226,8 @@ export default function DashboardPage() {
             </Stack>
 
             <EventHeroCard region={region} />
+            {/* Sin columna derecha al lado, el botón de la tarjeta quedaría debajo de todo el historial */}
+            <NewFightButton onClick={openCreate} sx={{ display: { lg: 'none' } }} />
           </Stack>
 
           <HistoryTable
@@ -254,7 +256,7 @@ export default function DashboardPage() {
       {/* Columna derecha */}
       <Fade in appear timeout={700}>
         <Stack spacing={3} sx={{ minWidth: 0 }}>
-          <BetSummaryCard region={region} moved={moved} loading={bankLoading} onBet={openCreate} />
+          <BetSummaryCard region={region} moved={moved} loading={bankLoading} onNewFight={openCreate} />
           <TotalAssetCard region={region} reloadKey={reloadKey} />
         </Stack>
       </Fade>
@@ -263,7 +265,6 @@ export default function DashboardPage() {
         open={createOpen}
         onClose={closeCreate}
         region={region}
-        initialSide={createSide}
         onDistributed={handleDistributed}
       />
 
