@@ -89,7 +89,7 @@ const validateRow = (row, region) => {
   } else if (!row.bettor) {
     errors.name = row.name.trim() ? 'No está en la agenda' : 'Elige un apostador';
   }
-  const amount = parseAmount(row.amount);
+  const amount = parseAmount(row.amount, row.currency);
   if (!amount.ok) errors.amount = amount.error;
   return errors;
 };
@@ -131,7 +131,7 @@ function UnknownBettor({ row, disabled, onPick, onAdd }) {
  */
 function BettorRow({ index, row, bettors, region, cup, virado, errors, showErrors, canRemove, disabled, autoFocus, onChange, onRemove, onPick, onAdd }) {
   const err = (key) => (showErrors ? errors[key] : undefined);
-  const conversion = cup != null ? `≈ ${formatMoney(cup, 'CUP')}` : undefined;
+  const conversion = cup != null ? `${row.currency === 'CUP' ? '=' : '≈'} ${formatMoney(cup, 'CUP')}` : undefined;
   const unknown = !row.manual && !row.bettor && row.name.trim() !== '' && (showErrors || Boolean(row.source));
 
   return (
@@ -338,7 +338,7 @@ export default function RoundForm({
   // Filas cuyo teléfono apuesta a los dos lados → "Se vira (Ambos bandos)"
   const virados = useMemo(() => viradoFlags(rows.map((r, i) => ({ side: r.side, phone: phones[i] }))), [rows, phones]);
   // Lo escrito y, en una ronda en CUP, su monto real en pesos fila por fila (así suma el backend)
-  const parsed = useMemo(() => rows.map((r) => parseAmount(r.amount)), [rows]);
+  const parsed = useMemo(() => rows.map((r) => parseAmount(r.amount, r.currency)), [rows]);
   const converted = useMemo(
     () => (isCup ? parsed.map((amount, i) => amountInCup(amount, rows[i].currency, rateParsed)) : parsed.map(() => null)),
     [rows, parsed, rateParsed, isCup],
@@ -454,7 +454,7 @@ export default function RoundForm({
         ...(r.bettor ? { bettorId: r.bettor.id } : {}),
         name: r.name.trim(),
         phone: phones[i],
-        amount: parsed[i].value, // tal como se escribió, en `currency`
+        amount: parsed[i].value, // monto real en `currency`: los pesos ya multiplicados por mil
         currency: r.currency,
         side: r.side,
       })),
@@ -613,7 +613,7 @@ export default function RoundForm({
       {isCup && (
         <Typography variant="caption" role="status" sx={{ color: 'text.secondary' }}>
           {hasPesos
-            ? `Hay montos en pesos: la ronda se liquida en CUP${needsRate ? ' y los montos en USD se convierten con el cambio' : ''}.`
+            ? `Los montos en CUP van en miles: 20 son 20,000 CUP. Hay montos en pesos: la ronda se liquida en CUP${needsRate ? ' y los montos en USD se convierten con el cambio' : ''}.`
             : 'Los montos en USD se convierten a CUP con el cambio. Si alguien apostó en pesos, elige CUP en su monto.'}
         </Typography>
       )}
@@ -631,7 +631,7 @@ export default function RoundForm({
               row={row}
               bettors={agenda?.bettors ?? []}
               region={region}
-              cup={row.currency === 'CUP' ? null : converted[index]}
+              cup={converted[index]}
               virado={virados[index]}
               errors={rowErrors[row.id]}
               showErrors={submitted}

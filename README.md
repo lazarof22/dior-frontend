@@ -56,7 +56,7 @@ Depurar en Chrome desde VS Code: con `npm run dev` en marcha, pulsa **F5** (conf
   - Un nombre que no está en la agenda se resuelve ahí mismo (elegir un parecido o agregarlo) y vale para todas sus filas.
   - Una línea que no se entiende nunca se descarta sola: hay que cargarla a mano o descartarla para poder calcular.
   - El **número de pelea** es el siguiente del día si se deja vacío.
-- Cada monto se escribe en **USD o en CUP** (selector dentro del campo *Monto*). Un monto en pesos pasa la ronda a CUP; los
+- Cada monto se escribe en **USD o en CUP** (selector dentro del campo *Monto*). En CUP se escribe en **miles**, como en la lista del cliente (20 = 20,000 CUP), y debajo se ve el monto real. Un monto en pesos pasa la ronda a CUP; los
   dólares de esa ronda se convierten con el **cambio**, que solo se pide si hay alguno.
 - **WhatsApp** (menú lateral): estado del teléfono que envía, código QR para vincularlo, reconectar, desvincular y cola de
   mensajes. En el demo la conexión y el QR son simulados.

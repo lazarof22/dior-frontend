@@ -6,7 +6,7 @@ import { settle, validateRoundBody } from '@/api/mock/mockEngine';
 import { normalizeEntry } from '@/api/normalizers';
 import { previewRound, distributeRound, previewRoundEdit } from '@/api/rounds.api';
 import RoundForm from '@/components/rounds/RoundForm';
-import { parseAmount } from '@/utils/exchange';
+import { amountText, parseAmount } from '@/utils/exchange';
 import { REGIONS } from '@/utils/regions';
 import { renderWithTheme } from './helpers';
 
@@ -54,9 +54,10 @@ describe('moneda de cada monto en el formulario', () => {
   it('al elegir CUP en una fila pasa la ronda a CUP, pide el cambio y mezcla las dos monedas', async () => {
     const { user, onSubmit } = setup();
     await fillRow(user, 1, { name: 'Ana', phone: '53512345', amount: '20' });
-    await fillRow(user, 2, { name: 'Beto', phone: '53512346', amount: '5000', currency: 'CUP' });
+    await fillRow(user, 2, { name: 'Beto', phone: '53512346', amount: '5', currency: 'CUP' });
     await chooseWinner(user);
 
+    expect(row(2).getByText('= 5,000.00 CUP')).toBeTruthy();
     expect(screen.getByText(/la ronda se liquida en CUP/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'USD' }).disabled).toBe(true);
     await submit(user);
@@ -75,14 +76,15 @@ describe('moneda de cada monto en el formulario', () => {
 
   it('no pide ni envía el cambio si todos los montos están en pesos', async () => {
     const { user, onSubmit } = setup();
-    await fillRow(user, 1, { name: 'Ana', phone: '53512345', amount: '3000', currency: 'CUP' });
-    await fillRow(user, 2, { name: 'Beto', phone: '53512346', amount: '5000', currency: 'CUP' });
+    await fillRow(user, 1, { name: 'Ana', phone: '53512345', amount: '3', currency: 'CUP' });
+    await fillRow(user, 2, { name: 'Beto', phone: '53512346', amount: '5', currency: 'CUP' });
     await chooseWinner(user);
     expect(rateField()).toBeNull();
     await submit(user);
 
     const request = onSubmit.mock.calls[0][0];
     expect(request.currency).toBe('CUP');
+    expect(request.bettors.map((b) => b.amount)).toEqual([3000, 5000]);
     expect(request).not.toHaveProperty('exchangeRate');
   });
 
@@ -125,6 +127,22 @@ describe('moneda de cada monto en el formulario', () => {
     expect(['5000', '5,000', '1,250.50', '20.5', '20,5', '0.50'].map((text) => parseAmount(text).value)).toEqual([5000, 5000, 1250.5, 20.5, 20.5, 0.5]);
   });
 
+  it('en pesos lo escrito son miles: 20 son 20,000 CUP', () => {
+    const cup = (text) => parseAmount(text, 'CUP');
+    expect(['20', '12,5', '0.05', '0.00001', '1500'].map((text) => cup(text).value)).toEqual([20_000, 12_500, 50, 0.01, 1_500_000]);
+    // Escribir los miles completos con separador daría mil veces más: no se adivina
+    expect(cup('5,000').error).toBe('En CUP son miles: para 5,000 escribe 5');
+    expect(cup('5.000').error).toBe('En CUP son miles: para 5,000 escribe 5');
+    expect(cup('0.000001').ok).toBe(false);
+  });
+
+  it('un monto guardado se vuelve a escribir igual', () => {
+    for (const [value, currency, text] of [[20_000, 'CUP', '20'], [250, 'CUP', '0.25'], [1234.56, 'CUP', '1.23456'], [20.5, 'USD', '20.5']]) {
+      expect(amountText(value, currency)).toBe(text);
+      expect(parseAmount(text, currency).value).toBe(value);
+    }
+  });
+
   it('al editar una ronda conserva la moneda en que se escribió cada monto', () => {
     setup({
       initial: {
@@ -133,7 +151,7 @@ describe('moneda de cada monto en el formulario', () => {
         winner: 'AZUL',
         rows: [
           { name: 'Ana', phone: '53512345', amount: '20', side: 'AZUL', currency: 'USD' },
-          { name: 'Beto', phone: '53512346', amount: '5000', side: 'BLANCO', currency: 'CUP' },
+          { name: 'Beto', phone: '53512346', amount: '5', side: 'BLANCO', currency: 'CUP' },
         ],
       },
     });

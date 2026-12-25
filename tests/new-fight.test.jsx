@@ -125,6 +125,16 @@ describe('pegar la lista de WhatsApp', () => {
     expect(screen.getByText('Línea 5: Pepe veinte')).toBeTruthy();
   });
 
+  it('en una lista en pesos cada monto vale mil veces lo escrito', async () => {
+    list = { ...LIST, pairs: [LIST.pairs[0]], issues: [] };
+    await paste({ currency: 'CUP' });
+    const { up, down } = LIST.pairs[0];
+    expect(await screen.findByText(`= ${(up.amount * 1000).toLocaleString('en-US')}.00 CUP`)).toBeTruthy();
+    await user.click(button('Realizar Cálculos'));
+    await waitFor(() => expect(previews()).toHaveLength(1));
+    expect(previews()[0].entries.map((e) => [e.amountBet, e.amountCurrency])).toEqual([[up.amount * 1000, 'CUP'], [down.amount * 1000, 'CUP']]);
+  });
+
   it('una línea cargada a mano toma la moneda de la lista, aunque no se haya leído ninguna otra', async () => {
     list = { winnerColor: 'AZUL', pairs: [], issues: [{ line: 3, raw: 'Koki 1.000/800 Mario', reason: 'ambiguous_amount' }] };
     await paste({ currency: 'CUP' });
@@ -136,7 +146,7 @@ describe('pegar la lista de WhatsApp', () => {
     await user.click(button('Realizar Cálculos'));
     await waitFor(() => expect(previews()).toHaveLength(1));
     expect(previews()[0].currency).toBe('CUP');
-    expect(previews()[0].entries.map((e) => [e.amountBet, e.amountCurrency])).toEqual([[1000, 'CUP'], [800, 'CUP']]);
+    expect(previews()[0].entries.map((e) => [e.amountBet, e.amountCurrency])).toEqual([[1_000_000, 'CUP'], [800_000, 'CUP']]);
   });
 
   it('una lista nueva sin «Ganó» no conserva el ganador de la anterior', async () => {

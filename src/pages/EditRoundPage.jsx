@@ -24,6 +24,7 @@ import useAgenda from '@/hooks/useAgenda';
 import { useNotifications } from '@/context/NotificationsContext';
 import { clearStashedRound, readStashedRound, stashRound } from '@/utils/editRoundStore';
 import { DEFAULT_CURRENCY } from '@/config/app';
+import { amountText } from '@/utils/exchange';
 import { formatDateTime, plural, shortId } from '@/utils/format';
 import { DEFAULT_REGION, REGIONS } from '@/utils/regions';
 
@@ -40,7 +41,7 @@ const toInitial = (round) => ({
     bettorId: op.bettorId,
     name: op.name,
     phone: op.phone,
-    amount: String(op.rawAmount),
+    amount: amountText(op.rawAmount, op.rawCurrency ?? DEFAULT_CURRENCY),
     currency: op.rawCurrency ?? DEFAULT_CURRENCY,
     side: op.side,
   })),
