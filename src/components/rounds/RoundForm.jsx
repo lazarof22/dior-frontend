@@ -411,8 +411,9 @@ export default function RoundForm({
       const next = [...rs.filter((r) => !r.source && !isBlank(r)), ...fromList];
       return next.length > 0 ? next : rs;
     });
-    setIssues(list.issues);
-    if (list.winner) setWinner(list.winner);
+    setIssues(list.issues.map((issue) => ({ ...issue, currency: listCurrency })));
+    // El ganador que propuso una lista anterior no vale para esta
+    if (list.winner || winnerFromList) setWinner(list.winner ?? '');
     setWinnerFromList(Boolean(list.winner));
     setAttempts(0);
     touch();
@@ -420,7 +421,7 @@ export default function RoundForm({
   const closeIssue = (issue) => setIssues((list) => list.filter((item) => item !== issue));
   const loadByHand = (issue) => {
     const source = `Línea ${issue.line}: ${issue.raw}`;
-    const pair = SIDE_KEYS.map((side) => newRow(side, { source, currency: rows[rows.length - 1]?.currency ?? DEFAULT_CURRENCY }));
+    const pair = SIDE_KEYS.map((side) => newRow(side, { source, currency: issue.currency }));
     setRows((rs) => [...rs.filter((r) => r.source || !isBlank(r)), ...pair]);
     setAddedId(pair[0].id);
     closeIssue(issue);

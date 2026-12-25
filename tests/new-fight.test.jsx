@@ -125,6 +125,33 @@ describe('pegar la lista de WhatsApp', () => {
     expect(screen.getByText('Línea 5: Pepe veinte')).toBeTruthy();
   });
 
+  it('una línea cargada a mano toma la moneda de la lista, aunque no se haya leído ninguna otra', async () => {
+    list = { winnerColor: 'AZUL', pairs: [], issues: [{ line: 3, raw: 'Koki 1.000/800 Mario', reason: 'ambiguous_amount' }] };
+    await paste({ currency: 'CUP' });
+    await user.click(await screen.findByRole('button', { name: 'Cargar a mano' }));
+    for (const [index, name, amount] of [[1, 'koki', '1000'], [2, 'mario', '800']]) {
+      await user.type(row(index).getByRole('combobox', { name: /Apostador/ }), name);
+      await user.type(row(index).getByLabelText('Monto'), amount);
+    }
+    await user.click(button('Realizar Cálculos'));
+    await waitFor(() => expect(previews()).toHaveLength(1));
+    expect(previews()[0].currency).toBe('CUP');
+    expect(previews()[0].entries.map((e) => [e.amountBet, e.amountCurrency])).toEqual([[1000, 'CUP'], [800, 'CUP']]);
+  });
+
+  it('una lista nueva sin «Ganó» no conserva el ganador de la anterior', async () => {
+    list = { ...LIST, pairs: [LIST.pairs[0]] };
+    await paste();
+    await screen.findByText('Según la lista: confírmalo');
+    list = { ...list, winnerColor: null };
+    await user.click(button('Cambiar la lista'));
+    await user.click(button('Leer lista'));
+    await waitFor(() => expect(screen.queryByText('Según la lista: confírmalo')).toBeNull());
+    await user.click(button('Realizar Cálculos'));
+    expect(previews()).toHaveLength(0);
+    expect(screen.getByText('Elige el color ganador')).toBeTruthy();
+  });
+
   it('volver a pegar reemplaza la lista anterior y conserva lo cargado a mano', async () => {
     await paste();
     await waitFor(() => expect(rowCount()).toBe(4));
