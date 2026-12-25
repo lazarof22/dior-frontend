@@ -4,9 +4,11 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom';
 import axiosClient from '@/api/axiosClient';
 import BettorDialog from '@/components/bettors/BettorDialog';
+import RoundEntries from '@/components/rounds/RoundEntries';
 import BettorPage from '@/pages/BettorPage';
 import BettorsPage from '@/pages/BettorsPage';
 import { formatDay } from '@/utils/format';
+import { REGIONS } from '@/utils/regions';
 import { renderWithTheme } from './helpers';
 
 const ana = { id: 'b1', name: 'Ana', phone: '+5353510001', active: true };
@@ -86,6 +88,40 @@ describe('pantalla Apostadores', () => {
 
     await user.click(screen.getByRole('button', { name: 'Editar a Ana' }));
     expect(layout.openBettor).toHaveBeenCalledWith(expect.objectContaining({ id: 'b1' }));
+  });
+});
+
+describe('llegar al historial', () => {
+  const zero = { today: 0, week: 0, total: 0 };
+
+  it('cada fila muestra cómo va hoy y en la semana, y lleva al historial', async () => {
+    const balances = { USD: { today: 55, week: -40, total: 900 }, CUP: zero };
+    vi.spyOn(axiosClient, 'get').mockResolvedValue({ data: { bettors: [{ ...ana, balances }, { ...beto, balances: { USD: zero, CUP: { today: 0, week: 4750, total: 4750 } } }] } });
+    renderPage(<BettorsPage />);
+
+    const [first, second] = await screen.findAllByTestId('bettor-row');
+    expect(first.textContent).toContain('Hoy +$55.00');
+    expect(first.textContent).toContain('Semana -$40.00');
+    expect(first.textContent).not.toContain('CUP'); // sin movimiento en pesos esta semana
+    expect(second.textContent).toContain('Hoy 0.00 CUP');
+    expect(second.textContent).toContain('Semana +4,750.00 CUP');
+    expect(second.textContent).not.toContain('$');
+    expect(within(first).getByRole('link', { name: 'Ver historial de Ana' }).getAttribute('href')).toBe('/apostadores/b1');
+  });
+
+  it('dice cuando alguien no tuvo peleas en la semana', async () => {
+    vi.spyOn(axiosClient, 'get').mockResolvedValue({ data: { bettors: [{ ...ana, balances: { USD: { ...zero, total: 10 }, CUP: zero } }] } });
+    renderPage(<BettorsPage />);
+    expect((await screen.findByTestId('bettor-row')).textContent).toContain('Sin saldo esta semana');
+  });
+
+  it('desde una pelea, el nombre lleva al historial solo si es de la agenda', () => {
+    const op = { id: 'e1', name: 'Ana', phone: ana.phone, side: 'AZUL', amount: 20, net: 19, won: true, whatsappStatus: 'SENT' };
+    const operations = [{ ...op, bettorId: 'b1' }, { ...op, id: 'e2', name: 'Antigua', bettorId: null }];
+    renderPage(<RoundEntries round={{ id: 'r1', currency: 'USD', voided: false, operations }} region={REGIONS.CUBA} />);
+    expect(screen.getByRole('link', { name: 'Ana' }).getAttribute('href')).toBe('/apostadores/b1');
+    expect(screen.getByText('Antigua')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Antigua' })).toBeNull();
   });
 });
 

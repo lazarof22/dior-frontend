@@ -1,14 +1,14 @@
 import axiosClient from './axiosClient';
-import { normalizeBettor, normalizeBettorFight, normalizeBalance } from './normalizers';
+import { normalizeBalances, normalizeBettor, normalizeBettorFight } from './normalizers';
 import { toNumber } from '@/utils/format';
 
 /**
- * Agenda de apostadores. El nombre es único (sin distinguir mayúsculas, tildes ni puntos) porque la lista de
+ * Agenda de apostadores. El nombre es único (sin distinguir mayúsculas, tildes, puntos ni espacios) porque la lista de
  * WhatsApp trae solo nombres; el teléfono también. Si ya están tomados, el backend responde 409
  * BETTOR_NAME_TAKEN / BETTOR_PHONE_TAKEN con un mensaje que dice de quién son.
  */
 
-/** GET /api/bettors?search&includeInactive → [{ id, name, phone, active }] en orden alfabético. */
+/** GET /api/bettors?search&includeInactive → [{ id, name, phone, active, balances }] en orden alfabético. */
 export async function getBettors({ search = '', includeInactive = false } = {}) {
   const params = {};
   if (search.trim()) params.search = search.trim();
@@ -38,7 +38,7 @@ export async function getBettorHistory(id, { limit = 20, offset = 0 } = {}) {
   const fights = (data?.fights ?? []).map(normalizeBettorFight);
   return {
     bettor: normalizeBettor(data?.bettor),
-    balances: { USD: normalizeBalance(data?.balances?.USD), CUP: normalizeBalance(data?.balances?.CUP) },
+    balances: normalizeBalances(data?.balances),
     fights,
     total: toNumber(data?.pagination?.total, fights.length),
   };

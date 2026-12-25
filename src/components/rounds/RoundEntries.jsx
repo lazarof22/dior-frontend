@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
+import Link from '@mui/material/Link';
 import List from '@mui/material/List';
 import IconButton from '@mui/material/IconButton';
 import ListItem from '@mui/material/ListItem';
@@ -14,6 +16,7 @@ import EditRounded from '@mui/icons-material/EditRounded';
 import ReplayRounded from '@mui/icons-material/ReplayRounded';
 import SwapHorizRounded from '@mui/icons-material/SwapHorizRounded';
 import { SideDot } from '@/components/common/SideSelector';
+import { BETTORS_PATH } from '@/config/app';
 import { colors } from '@/theme/palette';
 import { describeWhatsappError } from '@/utils/whatsappErrors';
 import { MESSAGE_TYPE_LABEL } from '@/utils/whatsappMessages';
@@ -144,9 +147,22 @@ export default function RoundEntries({ round, region, onResend, onFixPhone }) {
               <Box sx={{ minWidth: 0 }}>
                 <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', minWidth: 0 }}>
                   <SideDot side={op.side} size={9} />
-                  <Typography noWrap sx={{ fontWeight: 700 }}>
-                    {op.name}
-                  </Typography>
+                  {op.bettorId ? (
+                    <Link
+                      component={RouterLink}
+                      to={`${BETTORS_PATH}/${encodeURIComponent(op.bettorId)}`}
+                      title="Ver su historial"
+                      color="inherit"
+                      noWrap
+                      sx={{ fontWeight: 700, textDecorationColor: alpha(colors.mint, 0.6), textUnderlineOffset: 3 }}
+                    >
+                      {op.name}
+                    </Link>
+                  ) : (
+                    <Typography noWrap sx={{ fontWeight: 700 }}>
+                      {op.name}
+                    </Typography>
+                  )}
                 </Stack>
                 <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', minWidth: 0 }}>
                   <Typography variant="caption" noWrap sx={{ color: 'text.secondary' }}>

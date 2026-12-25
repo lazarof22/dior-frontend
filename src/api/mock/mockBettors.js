@@ -29,7 +29,8 @@ export function listBettors({ search = '', includeInactive }) {
   if (search.trim() && !key) return [];
   return getBettors()
     .filter((bettor) => (includeInactive || bettor.active) && (nameKey(bettor.name).includes(key) || (digits && bettor.phone.includes(digits))))
-    .sort(byName);
+    .sort(byName)
+    .map((bettor) => ({ ...bettor, balances: balancesOf(bettor.id) }));
 }
 
 function checkFields({ name, phone, region = 'CUBA' }, own) {
@@ -68,23 +69,30 @@ export function updateBettor(id, body) {
 /** Peleas activas en las que apostó, la más reciente primero. */
 const fightsOf = (id) => getRounds().filter((round) => !round.voidedAt && round.fightDate && round.entries.some((entry) => entry.bettorId === id));
 
+/** Saldo de hoy, de la semana en curso y total de un apostador, por moneda. */
+function balancesOf(id) {
+  const rounds = fightsOf(id);
+  const today = havanaDate();
+  const total = (currency, matches) =>
+    sumNet(rounds.filter((round) => round.currency === currency && matches(round)).flatMap((round) => round.entries.filter((entry) => entry.bettorId === id)));
+  const balance = (currency) => ({
+    today: total(currency, (round) => round.fightDate === today),
+    week: total(currency, (round) => round.fightDate >= weekStart(today) && round.fightDate <= today),
+    total: total(currency, () => true),
+  });
+  return { USD: balance('USD'), CUP: balance('CUP') };
+}
+
 export function bettorHistory(id, { limit, offset }) {
   const bettor = getBettors().find((item) => item.id === id);
   if (!bettor) throw missing();
 
   const own = (round) => round.entries.filter((entry) => entry.bettorId === id);
   const rounds = fightsOf(id);
-  const today = havanaDate();
-  const total = (currency, matches) => sumNet(rounds.filter((round) => round.currency === currency && matches(round)).flatMap(own));
-  const balance = (currency) => ({
-    today: total(currency, (round) => round.fightDate === today),
-    week: total(currency, (round) => round.fightDate >= weekStart(today) && round.fightDate <= today),
-    total: total(currency, () => true),
-  });
 
   return {
     bettor,
-    balances: { USD: balance('USD'), CUP: balance('CUP') },
+    balances: balancesOf(id),
     fights: rounds.slice(offset, offset + limit).map((round) => ({
       roundId: round.id,
       fightNumber: round.fightNumber,

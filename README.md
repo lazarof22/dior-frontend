@@ -48,7 +48,7 @@ Depurar en Chrome desde VS Code: con `npm run dev` en marcha, pulsa **F5** (conf
 - **Banco acumulado (5 %)** en vivo en la barra superior, en **USD y CUP**.
 - Pestañas **República Dominicana** y **Cuba** (cada una con su historial).
 - **Apostadores** (menú lateral): la agenda. **Agregar apostador** (barra superior), editar, buscar y desactivar. No puede haber
-  dos con el mismo nombre ni con el mismo teléfono. Al abrir uno se ve su **historial**: saldo de hoy, de la semana (desde el
+  dos con el mismo nombre ni con el mismo teléfono. Cada fila dice cómo va hoy y en la semana. En **Ver historial**, o tocando su nombre en una pelea, se abre su **historial**: saldo de hoy, de la semana (desde el
   lunes) y total, con USD y CUP por separado, y sus peleas.
 - **Nueva pelea** → **pegar la lista de WhatsApp** (o cargar las filas a mano) → revisar → ganador → **Realizar Cálculos** →
   resultados y **texto exacto de cada mensaje** → **Subir foto de la apuesta** → **Distribuir**.

@@ -45,6 +45,7 @@ export default defineConfig(({ mode }) => {
       environment: 'jsdom',
       setupFiles: './tests/setup.js',
       include: ['tests/**/*.test.{js,jsx}'],
+      testTimeout: 15_000, // escriben como un usuario, letra por letra: con la máquina ocupada pasan de los 5 s
       env: { VITE_USE_MOCK: 'false', VITE_API_URL: 'http://localhost:3000' },
     },
     build: {

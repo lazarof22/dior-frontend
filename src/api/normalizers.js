@@ -119,16 +119,18 @@ export function normalizeBank(data) {
   };
 }
 
+/** Saldo de un apostador en una moneda: positivo = va arriba. */
+const normalizeBalance = (balance) => ({ today: money(balance?.today), week: money(balance?.week), total: money(balance?.total) });
+export const normalizeBalances = (balances) => ({ USD: normalizeBalance(balances?.USD), CUP: normalizeBalance(balances?.CUP) });
+
 /** Apostador de la agenda. */
 export const normalizeBettor = (bettor) => ({
   id: String(bettor?.id ?? ''),
   name: String(bettor?.name ?? ''),
   phone: String(bettor?.phone ?? ''),
   active: bettor?.active !== false,
+  balances: bettor?.balances ? normalizeBalances(bettor.balances) : null, // solo viene en la lista de la agenda
 });
-
-/** Saldo de un apostador en una moneda: positivo = va arriba. */
-export const normalizeBalance = (balance) => ({ today: money(balance?.today), week: money(balance?.week), total: money(balance?.total) });
 
 /** Pelea del historial de un apostador, con sus apuestas y lo que ganó o perdió (`net`). */
 export const normalizeBettorFight = (fight) => ({

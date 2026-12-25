@@ -15,13 +15,11 @@ import { SideDot } from '@/components/common/SideSelector';
 import { getErrorMessage } from '@/api/axiosClient';
 import { getBettorHistory } from '@/api/bettors.api';
 import { BETTORS_PATH, CURRENCIES } from '@/config/app';
-import { colors } from '@/theme/palette';
-import { formatDay, formatMoney, formatSigned } from '@/utils/format';
+import { formatNet, netColor } from '@/utils/balance';
+import { formatDay, formatMoney } from '@/utils/format';
 import { DEFAULT_REGION, REGIONS } from '@/utils/regions';
 
 const PAGE = 20;
-const netColor = (value) => (value > 0 ? colors.green : value < 0 ? colors.redSoft : colors.textSecondary);
-const signed = (value, currency) => (value === 0 ? formatMoney(0, currency) : formatSigned(value, value > 0 ? '+' : '-', currency));
 
 function BalanceCard({ currency, balance }) {
   const figures = [
@@ -41,7 +39,7 @@ function BalanceCard({ currency, balance }) {
               {label}
             </Typography>
             <Typography sx={{ fontSize: { xs: '0.9375rem', sm: '1.125rem' }, fontWeight: 800, color: netColor(balance[key]), fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>
-              {signed(balance[key], currency)}
+              {formatNet(balance[key], currency)}
             </Typography>
           </Box>
         ))}
@@ -76,7 +74,7 @@ function FightRow({ fight }) {
           </Stack>
         ))}
       </Box>
-      <Typography sx={{ fontWeight: 800, color: netColor(fight.net), textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{signed(fight.net, fight.currency)}</Typography>
+      <Typography sx={{ fontWeight: 800, color: netColor(fight.net), textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{formatNet(fight.net, fight.currency)}</Typography>
     </Stack>
   );
 }

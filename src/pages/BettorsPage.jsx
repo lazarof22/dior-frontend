@@ -16,6 +16,7 @@ import TextField from '@mui/material/TextField';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
+import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import EditRounded from '@mui/icons-material/EditRounded';
 import PersonOffRounded from '@mui/icons-material/PersonOffRounded';
 import RestoreRounded from '@mui/icons-material/RestoreRounded';
@@ -23,21 +24,49 @@ import SearchRounded from '@mui/icons-material/SearchRounded';
 import GlassCard from '@/components/common/GlassCard';
 import { getErrorMessage } from '@/api/axiosClient';
 import { getBettors, updateBettor } from '@/api/bettors.api';
-import { BETTORS_PATH } from '@/config/app';
+import { BETTORS_PATH, CURRENCIES } from '@/config/app';
 import { colors } from '@/theme/palette';
+import { formatNet, netColor } from '@/utils/balance';
 import { initials, plural } from '@/utils/format';
 
 const SEARCH_DELAY = 250;
 
+/** Cómo va esta semana, con una línea por cada moneda en la que tuvo movimiento. */
+function WeekBalance({ balances }) {
+  const lines = CURRENCIES.filter((code) => balances[code].today !== 0 || balances[code].week !== 0);
+  if (lines.length === 0) {
+    return (
+      <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+        Sin saldo esta semana
+      </Typography>
+    );
+  }
+  return lines.map((code) => (
+    <Stack key={code} direction="row" useFlexGap sx={{ flexWrap: 'wrap', columnGap: 2, color: 'text.secondary', fontSize: '0.8125rem', fontVariantNumeric: 'tabular-nums' }}>
+      {[
+        ['Hoy', balances[code].today],
+        ['Semana', balances[code].week],
+      ].map(([label, value]) => (
+        <span key={label}>
+          {label}{' '}
+          <Box component="span" sx={{ fontWeight: 800, color: netColor(value) }}>
+            {formatNet(value, code)}
+          </Box>
+        </span>
+      ))}
+    </Stack>
+  ));
+}
+
 function BettorRow({ bettor, busy, onEdit, onToggle }) {
+  const historyPath = `${BETTORS_PATH}/${encodeURIComponent(bettor.id)}`;
   return (
-    <Stack
-      direction="row"
-      spacing={1.5}
+    <Box
       data-testid="bettor-row"
       sx={{
         position: 'relative',
-        alignItems: 'center',
+        display: 'flex',
+        flexDirection: 'column',
         px: 1.5,
         py: 1.25,
         borderRadius: '16px',
@@ -46,55 +75,73 @@ function BettorRow({ bettor, busy, onEdit, onToggle }) {
         '&:hover': { backgroundColor: alpha(colors.mint, 0.07) },
       }}
     >
-      <Avatar sx={{ width: 40, height: 40, fontSize: 14, color: colors.mint, backgroundColor: colors.surfaceRaised, opacity: bettor.active ? 1 : 0.5 }}>
-        {initials(bettor.name)}
-      </Avatar>
-      <Box sx={{ flex: 1, minWidth: 0 }}>
-        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', minWidth: 0 }}>
-          {/* El enlace cubre toda la fila; los botones van por encima */}
-          <Link
-            component={RouterLink}
-            to={`${BETTORS_PATH}/${encodeURIComponent(bettor.id)}`}
-            color="inherit"
-            underline="none"
-            noWrap
-            sx={{ fontWeight: 700, '&::after': { content: '""', position: 'absolute', inset: 0, borderRadius: '16px' } }}
-          >
-            {bettor.name}
-          </Link>
-          {!bettor.active && <Chip size="small" variant="outlined" label="Desactivado" sx={{ height: 22, color: 'text.secondary' }} />}
-        </Stack>
-        <Typography variant="body2" sx={{ color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>
-          {bettor.phone}
-        </Typography>
-      </Box>
-      <Stack direction="row" spacing={0.5} sx={{ position: 'relative', zIndex: 1 }}>
-        <Tooltip title="Editar">
-          <IconButton size="small" aria-label={`Editar a ${bettor.name}`} onClick={() => onEdit(bettor)} sx={{ color: colors.mint }}>
-            <EditRounded fontSize="small" />
-          </IconButton>
-        </Tooltip>
-        <Tooltip title={bettor.active ? 'Desactivar' : 'Reactivar'}>
-          <span>
-            <IconButton
-              size="small"
-              disabled={busy}
-              aria-label={`${bettor.active ? 'Desactivar' : 'Reactivar'} a ${bettor.name}`}
-              onClick={() => onToggle(bettor)}
-              sx={{ color: bettor.active ? colors.redSoft : colors.mint }}
+      <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
+        <Avatar sx={{ width: 40, height: 40, fontSize: 14, color: colors.mint, backgroundColor: colors.surfaceRaised, opacity: bettor.active ? 1 : 0.5 }}>
+          {initials(bettor.name)}
+        </Avatar>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'center', minWidth: 0 }}>
+            {/* El enlace cubre toda la fila; los botones van por encima */}
+            <Link
+              component={RouterLink}
+              to={historyPath}
+              color="inherit"
+              underline="none"
+              noWrap
+              sx={{ fontWeight: 700, '&::after': { content: '""', position: 'absolute', inset: 0, borderRadius: '16px' } }}
             >
-              {bettor.active ? <PersonOffRounded fontSize="small" /> : <RestoreRounded fontSize="small" />}
+              {bettor.name}
+            </Link>
+            {!bettor.active && <Chip size="small" variant="outlined" label="Desactivado" sx={{ height: 22, color: 'text.secondary' }} />}
+          </Stack>
+          <Typography variant="body2" sx={{ color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>
+            {bettor.phone}
+          </Typography>
+        </Box>
+        <Stack direction="row" spacing={0.5} sx={{ position: 'relative', zIndex: 1 }}>
+          <Tooltip title="Editar">
+            <IconButton size="small" aria-label={`Editar a ${bettor.name}`} onClick={() => onEdit(bettor)} sx={{ color: colors.mint }}>
+              <EditRounded fontSize="small" />
             </IconButton>
-          </span>
-        </Tooltip>
+          </Tooltip>
+          <Tooltip title={bettor.active ? 'Desactivar' : 'Reactivar'}>
+            <span>
+              <IconButton
+                size="small"
+                disabled={busy}
+                aria-label={`${bettor.active ? 'Desactivar' : 'Reactivar'} a ${bettor.name}`}
+                onClick={() => onToggle(bettor)}
+                sx={{ color: bettor.active ? colors.redSoft : colors.mint }}
+              >
+                {bettor.active ? <PersonOffRounded fontSize="small" /> : <RestoreRounded fontSize="small" />}
+              </IconButton>
+            </span>
+          </Tooltip>
+        </Stack>
       </Stack>
-    </Stack>
+
+      {/* mt auto: con dos por fila, los pies quedan a la misma altura */}
+      <Stack direction="row" spacing={1} sx={{ mt: 'auto', pt: 0.75, alignItems: 'flex-end', justifyContent: 'space-between' }}>
+        <Box sx={{ minWidth: 0 }}>{bettor.balances && <WeekBalance balances={bettor.balances} />}</Box>
+        <Button
+          component={RouterLink}
+          to={historyPath}
+          size="small"
+          aria-label={`Ver historial de ${bettor.name}`}
+          endIcon={<ChevronRightRounded />}
+          sx={{ position: 'relative', zIndex: 1, flexShrink: 0, py: 0.25, whiteSpace: 'nowrap', color: colors.mint }}
+        >
+          Ver historial
+        </Button>
+      </Stack>
+    </Box>
   );
 }
 
 /**
  * Pantalla "Apostadores" (/apostadores): la agenda. Cada nombre es único porque la lista de WhatsApp trae solo
- * nombres. Desactivar saca a alguien de las peleas nuevas sin borrar su historial. Al abrir uno se ve su saldo.
+ * nombres. Desactivar saca a alguien de las peleas nuevas sin borrar su historial. Cada fila dice cómo
+ * va hoy y en la semana, y lleva a su historial.
  */
 export default function BettorsPage() {
   const { openBettor, notifyBettor, agendaVersion } = useOutletContext();
@@ -194,7 +241,7 @@ export default function BettorsPage() {
         {!bettors && !error && (
           <Stack spacing={1}>
             {[0, 1, 2, 3].map((item) => (
-              <Skeleton key={item} variant="rounded" height={66} sx={{ borderRadius: '16px' }} />
+              <Skeleton key={item} variant="rounded" height={104} sx={{ borderRadius: '16px' }} />
             ))}
           </Stack>
         )}
