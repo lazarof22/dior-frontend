@@ -21,7 +21,7 @@ import ResultsPreview from './ResultsPreview';
 import { distributeRound, newIdempotencyKey, previewRound } from '@/api/rounds.api';
 import { getErrorCode, getErrorMessage, getErrorStatus, hasNoResponse } from '@/api/axiosClient';
 import useMessageCurrency from '@/hooks/useMessageCurrency';
-import { beginAttempt, clearDraft, endAttempt, sentOnlyThis } from '@/utils/fightDraft';
+import { beginAttempt, clearDraft, endAttempt, mayBeSaved, sentOnlyThis } from '@/utils/fightDraft';
 import { formatMoney } from '@/utils/format';
 
 const NO_RESPONSE =
@@ -258,7 +258,9 @@ export default function CreateRoundDialog({ open, onClose, region, onDistributed
         onConfirm={handleDiscard}
         onCancel={() => setConfirmingClose(false)}
       >
-        Todavía no se guardó: si cierras, se pierde lo que cargaste.
+        {mayBeSaved()
+          ? 'El último envío quedó sin respuesta: puede que ya esté guardada. Búscala en el historial antes de cargarla de nuevo.'
+          : 'Todavía no se guardó: si cierras, se pierde lo que cargaste.'}
       </ConfirmDialog>
     </Dialog>
   );

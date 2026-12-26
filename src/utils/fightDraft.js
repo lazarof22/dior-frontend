@@ -59,5 +59,8 @@ export function beginAttempt(signature, newKey) {
 /** true si todo lo que se mandó con esta clave era idéntico: lo guardado es exactamente lo que se ve. */
 export const sentOnlyThis = () => read(STORAGE_KEYS.distributeAttempt)?.unanswered !== SEVERAL;
 
+/** true mientras haya un envío sin respuesta: puede haberse guardado o no. */
+export const mayBeSaved = () => read(STORAGE_KEYS.distributeAttempt)?.unanswered != null;
+
 /** Se sabe qué pasó con el intento: la próxima pelea lleva otra clave. */
 export const endAttempt = () => remove(STORAGE_KEYS.distributeAttempt);

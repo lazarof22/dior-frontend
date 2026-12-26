@@ -5,7 +5,7 @@ import RoundForm from '@/components/rounds/RoundForm';
 import useAgenda from '@/hooks/useAgenda';
 import { previewRound } from '@/api/rounds.api';
 import { getErrorMessage } from '@/api/axiosClient';
-import { clearDraft, readDraft, saveDraft } from '@/utils/fightDraft';
+import { clearDraft, mayBeSaved, readDraft, saveDraft } from '@/utils/fightDraft';
 
 /**
  * Paso 1 de "Nueva pelea" (POST /api/rounds/preview): pegar la lista o cargar las apuestas a mano, y el botón
@@ -62,7 +62,10 @@ export default function CreateRoundPanel({ region, disabled = false, prepare = a
             </Button>
           }
         >
-          Recuperamos la pelea que estabas cargando. Todavía no se guardó.
+          Recuperamos la pelea que estabas cargando.{' '}
+          {mayBeSaved()
+            ? 'El último envío quedó sin respuesta: puede que ya esté guardada. Búscala en el historial o distribúyela otra vez; no se guarda dos veces.'
+            : 'Todavía no se guardó.'}
         </Alert>
       )}
       <RoundForm

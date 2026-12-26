@@ -168,6 +168,20 @@ describe('reintentar una distribución sin respuesta', () => {
     expect(screen.queryByText(/^Línea 1:/)).toBeNull();
   });
 
+  it('mientras no se sepa si se guardó, ningún aviso dice que no se guardó', async () => {
+    distribute = [fail];
+    openDialog();
+    await calculate();
+    await distributeNow();
+    await screen.findByTestId('distribute-error');
+    await user.click(button('Cerrar'));
+    expect((await discard()).textContent).toMatch(/puede que ya esté guardada/);
+
+    cleanup();
+    openDialog();
+    expect(screen.getByTestId('draft-restored').textContent).toMatch(/puede que ya esté guardada/);
+  });
+
   it('un reintento idéntico se acepta sin preguntar', async () => {
     const onDistributed = vi.fn();
     distribute = [fail, replay];

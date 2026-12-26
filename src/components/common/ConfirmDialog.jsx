@@ -19,7 +19,7 @@ export default function ConfirmDialog({ open, title, children, confirmLabel, can
         <Button color="inherit" onClick={onConfirm}>
           {confirmLabel}
         </Button>
-        <Button variant="contained" onClick={onCancel} autoFocus>
+        <Button variant="contained" onClick={onCancel} autoFocus sx={{ whiteSpace: 'nowrap' }}>
           {cancelLabel}
         </Button>
       </DialogActions>
