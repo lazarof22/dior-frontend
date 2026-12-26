@@ -25,9 +25,10 @@ import DeleteOutlineRounded from '@mui/icons-material/DeleteOutlineRounded';
 import PersonAddAlt1Rounded from '@mui/icons-material/PersonAddAlt1Rounded';
 import PersonRounded from '@mui/icons-material/PersonRounded';
 import SwapHorizRounded from '@mui/icons-material/SwapHorizRounded';
-import PasteListBox, { ListIssues } from './PasteListBox';
+import PasteListBox, { EMPTY_LIST, ListIssues, ListWarnings } from './PasteListBox';
 import BettorDialog from '@/components/bettors/BettorDialog';
 import BettorField from '@/components/bettors/BettorField';
+import ConfirmDialog from '@/components/common/ConfirmDialog';
 import InlineSelect from '@/components/common/InlineSelect';
 import PhoneField from '@/components/common/PhoneField';
 import SideSelector, { SideDot } from '@/components/common/SideSelector';
@@ -35,7 +36,7 @@ import { getErrorMessage } from '@/api/axiosClient';
 import { updateBettor } from '@/api/bettors.api';
 import { CURRENCIES, DEFAULT_CURRENCY, MAX_ENTRIES, MAX_FIGHT_NUMBER } from '@/config/app';
 import { nameKey } from '@/utils/bettorName';
-import { amountInCup, parseAmount, parseRate, readLastRate, saveLastRate } from '@/utils/exchange';
+import { amountInCup, hasStrayText, parseAmount, parseRate, readLastRate, saveLastRate } from '@/utils/exchange';
 import { formatMoney, formatRate, formatTyped, plural } from '@/utils/format';
 import { composePhone, defaultCountry, parsePhone, phoneError } from '@/utils/phoneInput';
 import { REGION_LIST, SIDE_KEYS } from '@/utils/regions';
@@ -73,6 +74,31 @@ const listRow = (pair, side, person, currency) =>
     source: `Línea ${pair.line}: ${pair.raw}`,
   });
 const isBlank = (row) => !row.name.trim() && !row.amount.trim();
+/** Filas de un borrador: las mismas, con id nuevo para no chocar con las que se agreguen después. */
+const draftRow = (row) => ({ ...row, id: ++rowSeq });
+const lineOf = (source) => source.slice(0, source.indexOf(':'));
+
+/**
+ * Líneas de la lista que conviene mirar dos veces: las que repiten otra y las que enfrentan a alguien consigo mismo.
+ * Se calcula con las filas como están ahora, así el aviso se va al corregirlas. → [{ source, text }]
+ */
+function doubtfulLines(rows) {
+  const lines = new Map();
+  for (const row of rows) {
+    if (!row.source || !nameKey(row.name)) continue;
+    lines.set(row.source, [...(lines.get(row.source) ?? []), row]);
+  }
+  const seen = new Map();
+  const doubtful = [];
+  for (const [source, own] of lines) {
+    if (own.length < 2) continue;
+    if (own.every((row) => nameKey(row.name) === nameKey(own[0].name))) doubtful.push({ source, text: 'los dos lados son de la misma persona' });
+    const bets = JSON.stringify(own.map((row) => [row.side, nameKey(row.name), row.amount.trim(), row.currency]).sort());
+    if (seen.has(bets)) doubtful.push({ source, text: `es igual a la ${lineOf(seen.get(bets)).toLowerCase()}` });
+    else seen.set(bets, source);
+  }
+  return doubtful;
+}
 /** Vacío = que lo ponga el backend; si no, un entero de 1 a 9999. */
 const fightNumberError = (text) =>
   !text || (Number(text) >= 1 && Number(text) <= MAX_FIGHT_NUMBER) ? undefined : `De 1 a ${MAX_FIGHT_NUMBER}`;
@@ -130,7 +156,8 @@ function UnknownBettor({ row, disabled, onPick, onAdd }) {
  * Si el mismo teléfono apuesta a los dos lados, la fila lleva la etiqueta "Se vira (Ambos bandos)".
  */
 function BettorRow({ index, row, bettors, region, cup, virado, errors, showErrors, canRemove, disabled, autoFocus, onChange, onRemove, onPick, onAdd }) {
-  const err = (key) => (showErrors ? errors[key] : undefined);
+  // Un monto con algo que no es un número se señala en el momento: antes se descartaba y «20/16» quedaba en 2016
+  const err = (key) => (showErrors || (key === 'amount' && hasStrayText(row.amount)) ? errors[key] : undefined);
   const conversion = cup != null ? `${row.currency === 'CUP' ? '=' : '≈'} ${formatMoney(cup, 'CUP')}` : undefined;
   const unknown = !row.manual && !row.bettor && row.name.trim() !== '' && (showErrors || Boolean(row.source));
 
@@ -210,7 +237,7 @@ function BettorRow({ index, row, bettors, region, cup, virado, errors, showError
         size="small"
         value={row.amount}
         disabled={disabled}
-        onChange={(e) => onChange({ amount: e.target.value.replace(/[^\d.,]/g, '') })}
+        onChange={(e) => onChange({ amount: e.target.value })}
         error={Boolean(err('amount'))}
         helperText={err('amount') ?? conversion}
         slotProps={{
@@ -227,7 +254,7 @@ function BettorRow({ index, row, bettors, region, cup, virado, errors, showError
               </InputAdornment>
             ),
           },
-          htmlInput: { inputMode: 'decimal', maxLength: 12, autoComplete: 'off' },
+          htmlInput: { inputMode: 'decimal', autoComplete: 'off' },
           formHelperText: { sx: { color: err('amount') ? undefined : 'success.light', fontWeight: err('amount') ? undefined : 600 } },
         }}
       />
@@ -274,6 +301,7 @@ function BettorRow({ index, row, bettors, region, cup, virado, errors, showError
  *  - `onSubmit(request)` recibe { region, winner, currency, exchangeRate?, fightNumber?, bettors } ya validado y puede
  *    lanzar un error: el formulario lo muestra con `describeError`.
  *  - `onChange()` avisa que el formulario cambió → los resultados anteriores quedan obsoletos.
+ *  - `onDraft(draft | null)` entrega lo que hay cargado cada vez que cambia (null = vacío) y `draft` lo recupera.
  *  - `onRegionChange` (solo en edición) añade el selector de región.
  *  - Los totales, el color ganador y el botón van en un pie fijo. Sus márgenes son los de un DialogContent;
  *    `footerSx` los ajusta cuando el formulario vive en otro contenedor.
@@ -292,23 +320,30 @@ export default function RoundForm({
   describeError,
   onSubmit,
   onChange,
+  draft,
+  onDraft,
   footerSx,
 }) {
   const [rows, setRows] = useState(() =>
-    initial?.rows?.length
+    draft
+      ? draft.rows.map(draftRow)
+      : initial?.rows?.length
       ? initial.rows.map((row) => savedRow(row, region.code))
       : SIDE_KEYS.map((side) => newRow(side, { manual: !agenda })),
   );
-  const [winner, setWinner] = useState(initial?.winner ?? '');
-  const [chosenCurrency, setChosenCurrency] = useState(initial?.currency ?? DEFAULT_CURRENCY);
-  const [rate, setRate] = useState(() => initial?.rate ?? (initial?.currency === 'CUP' ? readLastRate() : ''));
+  const [winner, setWinner] = useState(draft?.winner ?? initial?.winner ?? '');
+  const [chosenCurrency, setChosenCurrency] = useState(draft?.chosenCurrency ?? initial?.currency ?? DEFAULT_CURRENCY);
+  const [rate, setRate] = useState(() => draft?.rate ?? initial?.rate ?? (initial?.currency === 'CUP' ? readLastRate() : ''));
   const [attempts, setAttempts] = useState(0); // veces que se pulsó calcular con lo que hay escrito
   const submitted = attempts > 0;
   const [addedId, setAddedId] = useState(null); // la fila recién agregada recibe el cursor
   const formRef = useRef(null);
-  const [fightNumber, setFightNumber] = useState(initial?.fightNumber ? String(initial.fightNumber) : '');
-  const [issues, setIssues] = useState([]); // líneas de la lista que no se entendieron
-  const [winnerFromList, setWinnerFromList] = useState(false);
+  const [fightNumber, setFightNumber] = useState(draft?.fightNumber ?? (initial?.fightNumber ? String(initial.fightNumber) : ''));
+  const [issues, setIssues] = useState(draft?.issues ?? []); // líneas de la lista que no se entendieron
+  const [winnerFromList, setWinnerFromList] = useState(draft?.winnerFromList ?? false);
+  const [listBox, setListBox] = useState(draft?.listBox ?? EMPTY_LIST); // lo escrito en el cuadro de la lista
+  const [listCorrected, setListCorrected] = useState(draft?.listCorrected ?? false); // leerla otra vez perdería correcciones
+  const [replacing, setReplacing] = useState(null); // pregunta pendiente antes de reemplazar esas filas
   const [adding, setAdding] = useState({ open: false, name: '' }); // nombre que se está agregando a la agenda
   const issuesRef = useRef(null);
 
@@ -319,6 +354,11 @@ export default function RoundForm({
     if (field) field.focus();
     else issuesRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
   }, [attempts]);
+
+  useEffect(() => {
+    const empty = rows.every(isBlank) && issues.length === 0 && !listBox.text.trim();
+    onDraft?.(empty ? null : { rows, winner, chosenCurrency, rate, fightNumber, issues, winnerFromList, listBox, listCorrected });
+  }, [onDraft, rows, winner, chosenCurrency, rate, fightNumber, issues, winnerFromList, listBox, listCorrected]);
 
   const [loading, setLoading] = useState(false);
   const [apiError, setApiError] = useState(null);
@@ -360,6 +400,8 @@ export default function RoundForm({
     return { count, cup: cupCents / 100, all: text(cents.all), AZUL: text(cents.AZUL), BLANCO: text(cents.BLANCO) };
   }, [rows, parsed, converted]);
 
+  const doubtful = useMemo(() => doubtfulLines(rows), [rows]);
+
   const touch = () => onChange?.();
   // Se precarga el último cambio usado (solo ayuda: sigue siendo obligatorio y editable si hay dólares)
   const suggestRate = () => {
@@ -368,6 +410,7 @@ export default function RoundForm({
   const updateRow = (id, patch) => {
     if (patch.currency === 'CUP' || (patch.currency && isCup)) suggestRate();
     setRows((rs) => rs.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+    if (rows.find((r) => r.id === id)?.source) setListCorrected(true);
     touch();
   };
   const addRow = () => {
@@ -379,6 +422,7 @@ export default function RoundForm({
   };
   const removeRow = (id) => {
     setRows((rs) => (rs.length > 1 ? rs.filter((r) => r.id !== id) : rs));
+    if (rows.find((r) => r.id === id)?.source) setListCorrected(true);
     touch();
   };
 
@@ -386,6 +430,7 @@ export default function RoundForm({
   const resolveName = (name, bettor) => {
     const key = nameKey(name);
     setRows((rs) => rs.map((r) => (!r.manual && !r.bettor && nameKey(r.name) === key ? { ...r, name: bettor.name, bettor } : r)));
+    if (rows.some((r) => r.source)) setListCorrected(true);
     touch();
   };
   const pickSuggestion = async (name, bettor) => {
@@ -403,8 +448,12 @@ export default function RoundForm({
     setAdding((state) => ({ ...state, open: false }));
   };
 
-  /** Las filas de una lista anterior se reemplazan; las cargadas a mano se conservan. */
-  const handleList = (list, listCurrency) => {
+  /**
+   * Las filas de una lista anterior se reemplazan; las cargadas a mano se conservan. Si se había corregido alguna de
+   * la lista, pregunta antes. Resuelve en false si se prefirió conservarlas.
+   */
+  const handleList = async (list, listCurrency) => {
+    if (listCorrected && !(await new Promise((answer) => setReplacing({ answer })))) return false;
     if (listCurrency === 'CUP') suggestRate();
     const fromList = list.pairs.flatMap((pair) => [listRow(pair, 'AZUL', pair.up, listCurrency), listRow(pair, 'BLANCO', pair.down, listCurrency)]);
     setRows((rs) => {
@@ -415,10 +464,19 @@ export default function RoundForm({
     // El ganador que propuso una lista anterior no vale para esta
     if (list.winner || winnerFromList) setWinner(list.winner ?? '');
     setWinnerFromList(Boolean(list.winner));
+    setListCorrected(false);
     setAttempts(0);
     touch();
+    return true;
   };
-  const closeIssue = (issue) => setIssues((list) => list.filter((item) => item !== issue));
+  const answerReplace = (answer) => {
+    replacing.answer(answer);
+    setReplacing(null);
+  };
+  const closeIssue = (issue) => {
+    setIssues((list) => list.filter((item) => item !== issue));
+    setListCorrected(true);
+  };
   const loadByHand = (issue) => {
     const source = `Línea ${issue.line}: ${issue.raw}`;
     const pair = SIDE_KEYS.map((side) => newRow(side, { source, currency: issue.currency }));
@@ -503,8 +561,19 @@ export default function RoundForm({
         </Alert>
       )}
 
-      {withList && <PasteListBox disabled={busy} onRead={handleList} />}
+      {withList && <PasteListBox value={listBox} onChange={(patch) => setListBox((box) => ({ ...box, ...patch }))} disabled={busy} onRead={handleList} />}
       <ListIssues ref={issuesRef} issues={issues} blocking={submitted} disabled={busy} onAddRows={loadByHand} onDiscard={closeIssue} />
+      <ListWarnings lines={doubtful} />
+      <ConfirmDialog
+        open={Boolean(replacing)}
+        title="¿Reemplazar las filas de la lista?"
+        confirmLabel="Reemplazar"
+        cancelLabel="Conservar mis filas"
+        onConfirm={() => answerReplace(true)}
+        onCancel={() => answerReplace(false)}
+      >
+        Ya corregiste filas de esta lista. Si la vuelves a leer, esas correcciones se pierden.
+      </ConfirmDialog>
 
       {/* Número de pelea, región (solo al editar), moneda y tipo de cambio */}
       <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
@@ -581,7 +650,7 @@ export default function RoundForm({
             value={rate}
             disabled={busy}
             onChange={(e) => {
-              setRate(e.target.value.replace(/[^\d.,]/g, ''));
+              setRate(e.target.value);
               touch();
             }}
             error={showRateError}
@@ -604,7 +673,7 @@ export default function RoundForm({
                   </InputAdornment>
                 ),
               },
-              htmlInput: { inputMode: 'decimal', maxLength: 12, autoComplete: 'off' },
+              htmlInput: { inputMode: 'decimal', autoComplete: 'off' },
             }}
           />
         )}

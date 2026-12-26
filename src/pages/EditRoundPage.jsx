@@ -26,18 +26,20 @@ import useMessageCurrency from '@/hooks/useMessageCurrency';
 import { useNotifications } from '@/context/NotificationsContext';
 import { clearStashedRound, readStashedRound, stashRound } from '@/utils/editRoundStore';
 import { DEFAULT_CURRENCY } from '@/config/app';
-import { amountText } from '@/utils/exchange';
+import { amountText, rateText } from '@/utils/exchange';
 import { formatDateTime, plural, shortId } from '@/utils/format';
 import { choicesOf } from '@/utils/messageCurrency';
 import { DEFAULT_REGION, REGIONS } from '@/utils/regions';
 
 const STALE_MESSAGE = 'La ronda cambió mientras la editabas: recargá la ronda para ver la última versión y volvé a aplicar tus cambios.';
+const PREVIEW_CHANGED =
+  'No se guardó nada: mientras revisabas se guardó otra pelea y los mensajes ya no eran los que viste. Aquí están los nuevos; revísalos y vuelve a confirmar.';
 const VOIDED_MESSAGE = 'La ronda ya está anulada.';
 
 /** Valores iniciales del editor a partir de la ronda: lo que escribió el operador y en qué moneda, no el monto convertido. */
 const toInitial = (round) => ({
   currency: round.currency,
-  rate: round.currency === 'CUP' && round.exchangeRate ? String(round.exchangeRate) : '',
+  rate: round.currency === 'CUP' && round.exchangeRate ? rateText(round.exchangeRate) : '',
   winner: round.winner,
   fightNumber: round.fightNumber,
   rows: round.operations.map((op) => ({
@@ -149,14 +151,16 @@ function EditorWorkspace({ round, onReload }) {
   };
 
   /** Rehace la vista previa con otra moneda de mensaje; null = se canceló. */
-  const refreshPreview = async (pending) => {
+  const refreshPreview = async (pending, notice = null) => {
     const request = await pending;
     if (!request) return;
     setUpdating(true);
     setSaveError(null);
     try {
       setPreview({ request, data: await previewRoundEdit(round.id, request) });
+      setSaveError(notice);
     } catch (error) {
+      if (notice) setPreview(null); // los textos que se ven ya no valen
       setSaveError(describeSaveError(error));
     } finally {
       setUpdating(false);
@@ -168,7 +172,7 @@ function EditorWorkspace({ round, onReload }) {
     setSaveError(null);
     try {
       // expectedRevision = la revisión con la que se cargó esta pantalla: si otra pestaña editó antes, el servidor responde 409
-      const result = await updateRound(round.id, { ...preview.request, expectedRevision: round.revision, reason });
+      const result = await updateRound(round.id, { ...preview.request, previewToken: preview.data.previewToken, expectedRevision: round.revision, reason });
       clearStashedRound(round.id);
       refreshBank();
 
@@ -181,7 +185,8 @@ function EditorWorkspace({ round, onReload }) {
         { replace: true, state: { flash: { severity: 'success', message: `Ronda ${label} editada (revisión ${result.round.revision ?? '—'}). ${detail}` } } },
       );
     } catch (error) {
-      setSaveError(describeSaveError(error));
+      if (getErrorCode(error) === 'PREVIEW_CHANGED') await refreshPreview(preview.request, { kind: 'error', message: PREVIEW_CHANGED });
+      else setSaveError(describeSaveError(error));
     } finally {
       setConfirming(false);
     }
@@ -267,6 +272,7 @@ function EditorWorkspace({ round, onReload }) {
         <GlassCard ref={previewRef} elevation={0} sx={{ p: { xs: 2, sm: 3 }, scrollMarginTop: 16 }}>
           <EditPreviewPanel
             preview={preview.data}
+            fightNumber={preview.request.fightNumber ?? round.fightNumber}
             region={region}
             confirming={confirming}
             updating={updating}

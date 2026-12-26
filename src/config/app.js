@@ -55,6 +55,8 @@ export const STORAGE_KEYS = {
   session: 'dior.session',
   region: 'dior.region',
   lastRate: 'dior.lastExchangeRate', // último tipo de cambio usado (solo para precargar el campo)
+  fightDraft: 'dior.fightDraft', // pelea que se está cargando, por región (sessionStorage; ver utils/fightDraft.js)
+  distributeAttempt: 'dior.distributeAttempt', // clave del envío que todavía no se sabe si se guardó (sessionStorage)
   editRound: 'dior.editRound', // ronda que se está editando (sessionStorage; no hay GET /api/rounds/:id)
   mockDb: 'dior.mock.db.v3',
 };

@@ -21,6 +21,7 @@ import { useBank } from '@/context/BankContext';
 import { getErrorMessage } from '@/api/axiosClient';
 import { resendRound } from '@/api/rounds.api';
 import { useNotifications } from '@/context/NotificationsContext';
+import useDebounced from '@/hooks/useDebounced';
 import useRegion from '@/hooks/useRegion';
 import useRoundsHistory from '@/hooks/useRoundsHistory';
 import { DEFAULT_PAGE_SIZE } from '@/config/app';
@@ -52,7 +53,8 @@ export default function DashboardPage() {
   const [currencyFilter, setCurrencyFilter] = useState('ALL');
   const [voidedOnly, setVoidedOnly] = useState(false);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
-  const signature = [historyRegion, currencyFilter, voidedOnly, pageSize].join('|');
+  const searched = useDebounced(search.trim(), 300); // se busca al dejar de escribir
+  const signature = [historyRegion, currencyFilter, voidedOnly, pageSize, searched].join('|');
   const [pageState, setPageState] = useState({ signature, page: 0 });
   const page = pageState.signature === signature ? pageState.page : 0;
   const setPage = (next) => setPageState({ signature, page: next });
@@ -66,6 +68,7 @@ export default function DashboardPage() {
     region: historyRegion === 'ALL' ? undefined : historyRegion,
     currency: currencyFilter === 'ALL' ? undefined : currencyFilter,
     voided: voidedOnly,
+    search: searched,
     limit: pageSize,
     offset: page * pageSize,
     reloadKey,

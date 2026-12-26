@@ -14,7 +14,7 @@ import {
   settlePending,
   summarizeBank,
 } from './mockDb';
-import { bettorHistory, createBettor, fightBalances, listBettors, parseList, pickFightNumber, resolveBettors, updateBettor } from './mockBettors';
+import { bettorHistory, createBettor, fightBalances, isFightNumberTaken, listBettors, matchesSearch, parseList, pickFightNumber, resolveBettors, updateBettor } from './mockBettors';
 import { buildMessages, describeMessages, phoneKey } from './mockMessages';
 import * as whatsapp from './mockWhatsapp';
 import { ApiError, countMessages, diffMessages, settle, validateRoundBody, validationError } from './mockEngine';
@@ -31,10 +31,10 @@ import { normalizeRound } from '@/api/normalizers';
  *   GET    /api/bank/summary               → totalBalanceCUP/USD, totalMovedCUP/USD, roundsCount, updatedAt
  *   POST   /api/rounds/calculate           → liquidación (no escribe nada)
  *   POST   /api/rounds/distribute          → multipart + Idempotency-Key → 201 { replayed, queued, bank, round }
- *   GET    /api/rounds/history             → region, currency, voided, limit (1–100), offset → { rounds, pagination }
+ *   GET    /api/rounds/history             → region, currency, voided, search, limit (1–100), offset → { rounds, pagination }
  *   DELETE /api/rounds/:id                 → anulación lógica con motivo opcional
  *   POST   /api/rounds/:id/edit/preview    → qué cambiaría (banco antes/después, mensajes a reenviar)
- *   PUT    /api/rounds/:id                 → editar con expectedRevision (409 REVISION_MISMATCH / ROUND_VOIDED)
+ *   PUT    /api/rounds/:id                 → editar con expectedRevision (409 REVISION_MISMATCH / PREVIEW_CHANGED / ROUND_VOIDED)
  *   POST   /api/rounds/:id/resend          → reencola los mensajes fallidos
  *   PATCH  /api/rounds/:id/entries/:entryId/phone → corrige el teléfono de una jugada que no se envió
  *   POST   /api/rounds/preview             → liquidación, número de pelea y texto de los mensajes
@@ -121,14 +121,26 @@ function calculate(config) {
   return [200, settle(validateRoundBody(parseJson(config.data)))];
 }
 
+/** Identifica los mensajes que se vieron: si al guardar ya no son esos, no se guarda nada. */
+const previewTokenOf = ({ fightNumber }, messages) => JSON.stringify([fightNumber, messages.map(({ phone, text }) => [phone, text])]);
+function checkPreview(token, round, messages) {
+  if (token && token !== previewTokenOf(round, messages)) {
+    throw new ApiError(409, 'PREVIEW_CHANGED', 'Los mensajes cambiaron desde la vista previa: no se guardó nada, revisalos otra vez');
+  }
+}
+const messagesOf = (round) => buildMessages(normalizeRound(round), { balances: fightBalances(round) });
+
 /** La pelea tal como quedaría si se distribuye ahora, con sus mensajes. */
 function preview(config) {
   const body = parseJson(config.data);
   const settlement = settle(validateRoundBody(resolveBettors(body)));
   const fightDate = havanaDate();
   const round = { ...settlement, fightDate, fightNumber: pickFightNumber(body.fightNumber, fightDate) };
-  const messages = buildMessages(normalizeRound(round), { balances: fightBalances(round) });
-  return [200, { settlement, fightNumber: round.fightNumber, fightDate, messages: describeMessages(messages) }];
+  const messages = messagesOf(round);
+  return [
+    200,
+    { settlement, fightNumber: round.fightNumber, fightNumberTaken: isFightNumberTaken(round), fightDate, messages: describeMessages(messages), previewToken: previewTokenOf(round, messages) },
+  ];
 }
 
 /** Valida la foto de "distribute" (JPG / PNG / WEBP, máximo 10 MB). */
@@ -172,6 +184,8 @@ function distribute(config) {
   const settlement = settle(valid);
   const fightDate = havanaDate();
   const fightNumber = pickFightNumber(form.get('fightNumber'), fightDate);
+  const planned = { ...settlement, fightDate, fightNumber };
+  checkPreview(form.get('previewToken'), planned, messagesOf(planned));
   const round = createRound((id) => ({
     id,
     ...settlement,
@@ -205,7 +219,7 @@ function history(config, query) {
   if (!Number.isInteger(offset) || offset < 0) throw validationError('offset debe ser un entero mayor o igual que 0.');
 
   const matching = getRounds().filter(
-    (round) => Boolean(round.voidedAt) === voided && (!region || round.region === region) && (!currency || round.currency === currency),
+    (round) => Boolean(round.voidedAt) === voided && (!region || round.region === region) && (!currency || round.currency === currency) && matchesSearch(round, params.search),
   );
   return [200, { rounds: matching.slice(offset, offset + limit).map(presentRound), pagination: { total: matching.length, limit, offset } }];
 }
@@ -250,6 +264,14 @@ function applyEdit(round, settlement, { fightNumber }) {
   };
 }
 
+/** Las correcciones que saldrían de una edición, con el saldo de ahora. */
+function correctionsOf(edited, { resend }) {
+  const resendKeys = new Set(resend.map((item) => digitsOf(item.phone)));
+  return buildMessages(normalizeRound(edited), { correction: true, balances: edited.fightDate ? fightBalances(edited) : undefined }).filter((message) =>
+    resendKeys.has(phoneKey(message.ops[0])),
+  );
+}
+
 function editPreview(config, id) {
   const round = getRound(id);
   if (!round) throw notFound();
@@ -259,11 +281,7 @@ function editPreview(config, id) {
   const settlement = settle(validateRoundBody(resolveBettors(body, round)));
   const edited = applyEdit(round, settlement, body);
   const messages = diffMessages(round, edited);
-  const resendKeys = new Set(messages.resend.map((item) => digitsOf(item.phone)));
-  const corrections = buildMessages(normalizeRound(edited), {
-    correction: true,
-    balances: edited.fightDate ? fightBalances(edited) : undefined,
-  }).filter((message) => resendKeys.has(phoneKey(message.ops[0])));
+  const corrections = correctionsOf(edited, messages);
   const rounds = getRounds();
   const before = summarizeBank(rounds);
   const after = summarizeBank(rounds.map((item) => (item.id === round.id ? edited : item)));
@@ -277,6 +295,8 @@ function editPreview(config, id) {
       bank: { before, after, delta: bankDelta(before, after) },
       messages,
       previews: describeMessages(corrections),
+      fightNumberTaken: isFightNumberTaken(edited),
+      previewToken: previewTokenOf(edited, corrections),
     },
   ];
 }
@@ -295,7 +315,9 @@ function editRound(config, id) {
   }
 
   const settled = settlePending(round);
-  const diff = diffMessages(settled, applyEdit(settled, settlement, body));
+  const edited = applyEdit(settled, settlement, body);
+  const diff = diffMessages(settled, edited);
+  checkPreview(body.previewToken, edited, correctionsOf(edited, diff));
   const resendKeys = new Set(diff.resend.map((item) => digitsOf(item.phone)));
   const previousByPhone = new Map();
   settled.entries.forEach((entry) => {
@@ -304,7 +326,7 @@ function editRound(config, id) {
   });
 
   const updated = saveRound({
-    ...applyEdit(settled, settlement, body),
+    ...edited,
     entries: toStoredEntries(round.id, settlement.entries, previousByPhone, resendKeys),
     revision: round.revision + 1,
     editedAt: new Date().toISOString(),
@@ -336,6 +358,7 @@ function resend(config, id) {
   const round = activeRound(id);
   const skipped = [];
   const requeued = new Set();
+  let messages = 0; // las jugadas que comparten mensaje cuentan una vez
 
   (entryIds ?? round.entries.map((entry) => entry.id)).forEach((entryId) => {
     const entry = round.entries.find((item) => item.id === entryId);
@@ -349,11 +372,14 @@ function resend(config, id) {
             ? 'already_sent'
             : null;
     if (reason) skipped.push({ entryId, reason });
-    else round.entries.filter((item) => item === entry || sharesMessage(item, entry)).forEach((item) => requeued.add(item.id));
+    else {
+      if (!requeued.has(entry.id)) messages += 1;
+      round.entries.filter((item) => item === entry || sharesMessage(item, entry)).forEach((item) => requeued.add(item.id));
+    }
   });
 
   saveRound({ ...round, entries: round.entries.map((entry) => (requeued.has(entry.id) ? { ...entry, ...queuedNow() } : entry)) });
-  return [200, { requeued: requeued.size, skipped }];
+  return [200, { requeued: messages, skipped }];
 }
 
 function fixPhone(config, id, entryId) {

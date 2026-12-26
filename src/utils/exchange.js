@@ -27,19 +27,40 @@ function splitNumber(text, { thousands = false } = {}) {
   return { int: match[1] || '0', frac: match[2] ?? '' };
 }
 
+const RATE_THOUSANDS = /^[1-9]\d{0,2}(?:[.,]\d{3})+(?:[.,]\d*)?$/; // 1.250 · 1,250 · 1,250.50 · 1.250,50
 const DOT_THOUSANDS = /^[1-9]\d{0,2}(?:\.\d{3})+$/; // 5.000 · 1.250.000: miles con punto, no decimales
 
 const trimZeros = (frac) => frac.replace(/0+$/, '');
 const cleanInt = (int) => int.replace(/^0+(?=\d)/, '') || '0';
 
+/** Lo escrito tiene algo que no es parte de un número (20/16, 1e5): se señala en el momento y nunca se descarta. */
+export const hasStrayText = (text) => /[^\d.,]/.test(String(text ?? '').trim());
+const STRAY_TEXT = 'Escribe solo el número';
+
+/** Tres decimales justos se leerían como miles (333.333): se completan con un cero (333.3330). */
+const unambiguous = (text) => (/^[1-9]\d{0,2}\.\d{3}$/.test(text) ? `${text}0` : text);
+
+/** Cómo se escribe un cambio guardado para volver a editarlo. */
+export const rateText = (value) => unambiguous(String(value));
+
 /**
- * Tipo de cambio: acepta coma o punto como decimal ("1250,5" = "1250.5") y ningún separador de miles.
+ * Tipo de cambio: acepta coma o punto como decimal ("1250,5" = "1250.5") y ningún separador de miles: "1,250" y
+ * "1.250" se rechazan, porque leerlos como 1.25 dividiría por mil todos los montos.
  * → { ok: true, value, text, scaled } con `text` en forma canónica ("1250.5") y `scaled` = cambio × 10⁴
  *   (BigInt), o { ok: false, error } con el mensaje para el operador.
  */
 export function parseRate(text) {
   if (!String(text ?? '').trim()) return { ok: false, error: 'Escribe el tipo de cambio (CUP por 1 USD).' };
-  const parts = splitNumber(text);
+  if (hasStrayText(text)) return { ok: false, error: STRAY_TEXT };
+  const raw = String(text).trim();
+  if (RATE_THOUSANDS.test(raw)) {
+    // El último separador es decimal si es distinto de los anteriores o si no lo siguen tres cifras
+    const [, start, mark, tail] = /^(.*)([.,])(\d*)$/.exec(raw);
+    const decimal = tail.length !== 3 || (/[.,]/.test(start) && !start.includes(mark));
+    const whole = (decimal ? start : start + tail).replace(/[.,]/g, '');
+    return { ok: false, error: `Para miles escribe ${whole}${decimal && tail ? `.${tail}` : ''}` };
+  }
+  const parts = splitNumber(raw);
   if (!parts) return { ok: false, error: 'Usa solo números, con coma o punto para los decimales.' };
 
   const frac = trimZeros(parts.frac);
@@ -52,7 +73,7 @@ export function parseRate(text) {
   if (value > EXCHANGE_RATE.max) {
     return { ok: false, error: `El cambio no puede superar ${EXCHANGE_RATE.max.toLocaleString('en-US')}.` };
   }
-  return { ok: true, value, text: canonical, scaled: BigInt(int + frac.padEnd(EXCHANGE_RATE.decimals, '0')) };
+  return { ok: true, value, text: rateText(canonical), scaled: BigInt(int + frac.padEnd(EXCHANGE_RATE.decimals, '0')) };
 }
 
 /** Decimales de lo escrito en cada moneda: siempre hasta el centavo, y en pesos se escribe en miles. */
@@ -74,7 +95,7 @@ export function parseAmount(text, currency = 'USD') {
   }
   if (DOT_THOUSANDS.test(raw)) return { ok: false, error: `Para miles escribe ${raw.replace(/\./g, '')}` };
   const parts = splitNumber(raw, { thousands: true });
-  if (!parts) return { ok: false, error: 'Monto inválido' };
+  if (!parts) return { ok: false, error: hasStrayText(raw) ? STRAY_TEXT : 'Monto inválido' };
 
   const frac = trimZeros(parts.frac);
   const decimals = TYPED_DECIMALS[currency];
@@ -91,7 +112,7 @@ export function amountText(value, currency) {
   const decimals = TYPED_DECIMALS[currency];
   const digits = String(Math.round(value * 100)).padStart(decimals + 1, '0');
   const frac = trimZeros(digits.slice(-decimals));
-  return digits.slice(0, -decimals) + (frac && `.${frac}`);
+  return unambiguous(digits.slice(0, -decimals) + (frac && `.${frac}`));
 }
 
 /**
@@ -118,7 +139,7 @@ export function amountInCup(amount, currency, rate) {
 /** Último cambio usado: solo sirve para precargar el campo (nunca se asume uno por defecto). */
 export function readLastRate() {
   try {
-    return localStorage.getItem(STORAGE_KEYS.lastRate) || '';
+    return rateText(localStorage.getItem(STORAGE_KEYS.lastRate) || '');
   } catch {
     return '';
   }

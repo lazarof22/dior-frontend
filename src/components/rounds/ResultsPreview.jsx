@@ -5,6 +5,7 @@ import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
 import SendRounded from '@mui/icons-material/SendRounded';
+import FightNumberTaken from './FightNumberTaken';
 import PhotoPair from './PhotoPair';
 import SettlementView, { pct } from './SettlementView';
 import WhatsAppPreview from './WhatsAppPreview';
@@ -14,12 +15,13 @@ import { BANK_RATE, PHOTO_REQUIRED } from '@/config/app';
  * Previsualización y distribución masiva (Readme §3.5): la liquidación que devolvió `preview`
  * (monto escrito vs monto real, badges GANÓ / PERDIÓ, Ganancia del Banco), los mensajes REALES de
  * WhatsApp, el selector de fotos y el botón primario "Distribuir" (POST /api/rounds/distribute).
+ * `notice` es una decisión pendiente: mientras esté, no se puede distribuir.
  * `messageCurrency` es el selector de moneda de los mensajes; `updating` = se están rehaciendo los textos.
  */
-export default function ResultsPreview({ calculation, fightNumber, messages, region, messageCurrency, updating = false, onDistribute, distributing = false, error = null }) {
+export default function ResultsPreview({ calculation, fightNumber, fightNumberTaken = false, messages, region, messageCurrency, updating = false, onDistribute, distributing = false, error = null, notice = null }) {
   const [photo, setPhoto] = useState(null);
   const messageCount = messages.length;
-  const canDistribute = !distributing && !updating && (!PHOTO_REQUIRED || Boolean(photo));
+  const canDistribute = !distributing && !updating && !notice && (!PHOTO_REQUIRED || Boolean(photo));
 
   return (
     <Box
@@ -37,6 +39,8 @@ export default function ResultsPreview({ calculation, fightNumber, messages, reg
         subtitle="Revisa los resultados antes de enviar los mensajes por WhatsApp."
       />
 
+      {fightNumberTaken && <FightNumberTaken fightNumber={fightNumber} when="hoy" />}
+
       {messageCurrency}
 
       {/* Los mensajes reales que se enviarán, uno por burbuja */}
@@ -44,9 +48,10 @@ export default function ResultsPreview({ calculation, fightNumber, messages, reg
 
       {/* Foto + distribuir */}
       <Box sx={{ mt: 3 }}>
-        <PhotoPair onChange={setPhoto} required={PHOTO_REQUIRED} disabled={distributing} />
+        <PhotoPair onChange={setPhoto} required={PHOTO_REQUIRED} disabled={distributing || Boolean(notice)} />
       </Box>
 
+      {notice}
       {error && (
         <Alert severity="error" data-testid="distribute-error" sx={{ mt: 2 }}>
           {error}

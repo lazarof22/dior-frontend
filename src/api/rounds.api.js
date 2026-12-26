@@ -95,9 +95,10 @@ export async function getBankSummary() {
 
 /**
  * POST /api/rounds/preview  (no escribe nada)
- * → { calculation, fightNumber, messages }: la liquidación normalizada ({ region, currency, exchangeRate, winner,
+ * → { calculation, fightNumber, fightNumberTaken, previewToken, messages }: la liquidación normalizada ({ region, currency, exchangeRate, winner,
  *   operations[], totalBet, totalPaid, bankProfit, netMargin, solvencyWarning, totalNet, totalLost }), el número
- *   que llevará la pelea y el texto exacto de cada mensaje, con los saldos de cada apostador.
+ *   que llevará la pelea (y si ya hay otra con ese número hoy) y el texto exacto de cada mensaje, con los saldos de
+ *   cada apostador. `previewToken` identifica esos mensajes: al distribuir, el backend no guarda nada si ya cambiaron.
  */
 export async function previewRound(request) {
   const { data } = await axiosClient.post('/api/rounds/preview', toRoundBody(request));
@@ -105,6 +106,8 @@ export async function previewRound(request) {
   return {
     calculation: normalizeSettlement(data?.settlement, fromRequest(request)),
     fightNumber: data?.fightNumber ?? null,
+    fightNumberTaken: data?.fightNumberTaken === true,
+    previewToken: data?.previewToken,
     messages: normalizeMessages(data?.messages),
   };
 }
@@ -134,12 +137,12 @@ export async function parseBetList(text) {
 /**
  * POST /api/rounds/distribute  (multipart/form-data)
  * Campos: photo (JPG/PNG/WEBP ≤ 10 MB), region, currency, exchangeRate (texto, solo si hay algo que convertir), winnerColor,
- * fightNumber (opcional),
+ * fightNumber (opcional), previewToken (el de la vista previa aprobada: 409 PREVIEW_CHANGED si ya no vale),
  * entries (JSON en texto). La cabecera `Idempotency-Key` es obligatoria: el que llama genera UNA clave
- * por intento de distribución y la reutiliza si reintenta lo mismo (así el backend no duplica la ronda).
+ * por intento de distribución y la reutiliza hasta saber si se guardó (así el backend no duplica la ronda).
  * → { replayed, queued, bank, round }
  */
-export async function distributeRound({ photo, idempotencyKey, ...request }) {
+export async function distributeRound({ photo, idempotencyKey, previewToken, ...request }) {
   if (!idempotencyKey) throw new Error('distributeRound necesita una Idempotency-Key por intento.');
   const body = toRoundBody(request);
 
@@ -149,6 +152,7 @@ export async function distributeRound({ photo, idempotencyKey, ...request }) {
   form.append('currency', body.currency);
   if (body.exchangeRate != null) form.append('exchangeRate', String(body.exchangeRate));
   if (body.fightNumber != null) form.append('fightNumber', String(body.fightNumber));
+  if (previewToken) form.append('previewToken', previewToken);
   form.append('winnerColor', body.winnerColor);
   form.append('entries', JSON.stringify(body.entries));
 
@@ -168,15 +172,16 @@ export async function distributeRound({ photo, idempotencyKey, ...request }) {
 /* ───────────────────────── Historial ───────────────────────── */
 
 /**
- * GET /api/rounds/history?region&currency&voided&limit&offset
- * Por defecto solo las rondas activas; `voided: true` lista únicamente las anuladas. Llegan las más
- * recientes primero. → { rounds[], pagination: { total, limit, offset } }
+ * GET /api/rounds/history?region&currency&voided&search&limit&offset
+ * Por defecto solo las rondas activas; `voided: true` lista únicamente las anuladas. `search`
+ * busca en todas las páginas: nombre, teléfono, número de pelea o fecha. Llegan las más recientes primero. → { rounds[], pagination: { total, limit, offset } }
  */
-export async function getHistory({ region, currency, voided = false, limit = 20, offset = 0 } = {}) {
+export async function getHistory({ region, currency, voided = false, search = '', limit = 20, offset = 0 } = {}) {
   const params = { limit, offset };
   if (region) params.region = upper(region);
   if (currency) params.currency = upper(currency);
   if (voided) params.voided = 'true';
+  if (search.trim()) params.search = search.trim();
 
   const { data } = await axiosClient.get('/api/rounds/history', { params });
   const rounds = (data?.rounds ?? []).map(normalizeRound);
@@ -246,7 +251,7 @@ export async function correctEntryPhone(roundId, entryId, phone) {
 
 /**
  * POST /api/rounds/:id/edit/preview  (no escribe nada; mismo cuerpo que calculate)
- * → { roundId, revision, settlement, bank: { before, after, delta }, messages: { resend, unchanged, removed }, previews }
+ * → { roundId, revision, fightNumberTaken, previewToken, settlement, bank: { before, after, delta }, messages: { resend, unchanged, removed }, previews }
  * `previews` es el texto exacto de cada corrección que se enviará.
  */
 export async function previewRoundEdit(id, request) {
@@ -256,6 +261,8 @@ export async function previewRoundEdit(id, request) {
   return {
     roundId: String(data?.roundId ?? id),
     revision: Number.isInteger(revision) ? revision : null,
+    fightNumberTaken: data?.fightNumberTaken === true,
+    previewToken: data?.previewToken,
     settlement: normalizeSettlement(data?.settlement, fromRequest(request)),
     bank: {
       before: normalizeBank(data?.bank?.before),
@@ -269,15 +276,16 @@ export async function previewRoundEdit(id, request) {
 
 /**
  * PUT /api/rounds/:id  (editar): el cuerpo de calculate más `expectedRevision` (obligatorio: la revisión
- * que cargó la pantalla) y `reason` opcional (≤ 200). Reenvía WhatsApp solo a los teléfonos afectados.
- * Errores: 409 REVISION_MISMATCH · 409 ROUND_VOIDED · 404 · 400.
+ * que cargó la pantalla), el `previewToken` aprobado y `reason` opcional (≤ 200). Reenvía WhatsApp solo a los teléfonos afectados.
+ * Errores: 409 REVISION_MISMATCH · 409 PREVIEW_CHANGED · 409 ROUND_VOIDED · 404 · 400.
  * → { round, bank, queued, messages }
  */
-export async function updateRound(id, { expectedRevision, reason, ...request }) {
+export async function updateRound(id, { expectedRevision, reason, previewToken, ...request }) {
   if (!Number.isInteger(expectedRevision)) throw new Error('Falta la revisión de la ronda (expectedRevision).');
   const body = { ...toRoundBody(request), expectedRevision };
   const text = String(reason ?? '').trim();
   if (text) body.reason = text;
+  if (previewToken) body.previewToken = previewToken;
 
   const { data } = await axiosClient.put(`/api/rounds/${encodeURIComponent(id)}`, body);
   return {

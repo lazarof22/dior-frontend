@@ -15,7 +15,7 @@ import { alpha } from '@mui/material/styles';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import { CURRENCIES } from '@/config/app';
 import { colors } from '@/theme/palette';
-import { parseRate, readLastRate, saveLastRate } from '@/utils/exchange';
+import { hasStrayText, parseRate, rateText, readLastRate, saveLastRate } from '@/utils/exchange';
 import { formatRate } from '@/utils/format';
 import { currencyOf, dollarBettors } from '@/utils/messageCurrency';
 
@@ -58,9 +58,10 @@ function Option({ title, detail, onClick }) {
 function Question({ people, currency, rate = null, editing = false, onAnswer, onCancel }) {
   // Con la moneda ya elegida solo falta el cambio
   const [askingRate, setAskingRate] = useState(Boolean(currency));
-  const [text, setText] = useState(() => (rate == null ? readLastRate() : String(rate)));
+  const [text, setText] = useState(() => (rate == null ? readLastRate() : rateText(rate)));
   const [submitted, setSubmitted] = useState(false);
   const parsed = parseRate(text);
+  const showError = !parsed.ok && (submitted || hasStrayText(text));
 
   const submit = (event) => {
     event.preventDefault();
@@ -86,11 +87,11 @@ function Question({ people, currency, rate = null, editing = false, onAnswer, on
             required
             autoFocus
             value={text}
-            onChange={(event) => setText(event.target.value.replace(/[^\d.,]/g, ''))}
-            error={submitted && !parsed.ok}
-            helperText={parsed.ok ? `1 USD = ${formatRate(parsed.value)} CUP` : submitted ? parsed.error : 'Para escribir en pesos lo que se apostó en dólares.'}
+            onChange={(event) => setText(event.target.value)}
+            error={showError}
+            helperText={parsed.ok ? `1 USD = ${formatRate(parsed.value)} CUP` : showError ? parsed.error : 'Para escribir en pesos lo que se apostó en dólares.'}
             sx={{ mt: 0.5 }}
-            slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 12, autoComplete: 'off' } }}
+            slotProps={{ htmlInput: { inputMode: 'decimal', autoComplete: 'off' } }}
           />
         ) : (
           <Stack spacing={1.25}>

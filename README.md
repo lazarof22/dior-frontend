@@ -56,14 +56,18 @@ Depurar en Chrome desde VS Code: con `npm run dev` en marcha, pulsa **F5** (conf
   - La lista no dice la moneda: hay que elegirla antes de leer. El ganador se propone por la columna de «Ganó».
   - Un nombre que no está en la agenda se resuelve ahí mismo (elegir un parecido o agregarlo) y vale para todas sus filas.
   - Una línea que no se entiende nunca se descarta sola: hay que cargarla a mano o descartarla para poder calcular.
-  - El **número de pelea** es el siguiente del día si se deja vacío.
+  - Las líneas repetidas, o de alguien contra sí mismo, se señalan sin impedir el cálculo.
+  - El **número de pelea** es el siguiente del día si se deja vacío. Si ya hay otra pelea con ese número, avisa.
+  - Lo cargado no se pierde: cerrar pregunta antes, y si se sale con **Atrás**, se recarga o vence la sesión, vuelve al abrir.
+  - Solo se guardan los mensajes que se vieron. Si otra pelea cambió un saldo o el número en el medio, no se guarda nada y se muestran los nuevos.
+  - Si **Distribuir** queda sin respuesta, se puede repetir aunque se cambie la foto o un monto: la pelea no se guarda dos veces.
 - Cada monto se escribe en **USD o en CUP** (selector dentro del campo *Monto*). En CUP se escribe en **miles**, como en la lista del cliente (20 = 20,000 CUP), y debajo se ve el monto real. Un monto en pesos pasa la ronda a CUP; los
   dólares de esa ronda se convierten con el **cambio**, que solo se pide si hay alguno.
 - **WhatsApp** (menú lateral): estado del teléfono que envía, código QR para vincularlo, reconectar, desvincular y cola de
   mensajes. En el demo la conexión y el QR son simulados.
 - En el detalle de una ronda del historial: **reenviar** los mensajes fallidos y **corregir el teléfono** de los que no salieron.
 - Si el mismo teléfono apuesta a los dos lados, las dos filas muestran **"Se vira (Ambos bandos)"**.
-- Historial con búsqueda, filtros (Todas / Completadas / Canceladas), paginación y "Ver todo".
+- Historial con búsqueda en todas las páginas (nombre, teléfono, número de pelea o fecha), filtros (Todas / Completadas / Canceladas), paginación y "Ver todo".
 - Notificaciones, menú del operador y diseño adaptable (móvil con menú lateral tipo *drawer*).
 
 Las rondas de ejemplo del demo están en USD: crea una ronda en **CUP** para ver el contador de CUP, el historial y las

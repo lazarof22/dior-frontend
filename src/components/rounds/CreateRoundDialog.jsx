@@ -1,5 +1,7 @@
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
 import Collapse from '@mui/material/Collapse';
 import Dialog from '@mui/material/Dialog';
 import DialogContent from '@mui/material/DialogContent';
@@ -12,20 +14,47 @@ import Typography from '@mui/material/Typography';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import { useTheme } from '@mui/material/styles';
 import CloseRounded from '@mui/icons-material/CloseRounded';
+import ConfirmDialog from '@/components/common/ConfirmDialog';
 import CreateRoundPanel from './CreateRoundPanel';
 import { MessageCurrencyDialog, MessageCurrencyPicker } from './MessageCurrency';
 import ResultsPreview from './ResultsPreview';
 import { distributeRound, newIdempotencyKey, previewRound } from '@/api/rounds.api';
-import { getErrorMessage, getErrorStatus, hasNoResponse } from '@/api/axiosClient';
+import { getErrorCode, getErrorMessage, getErrorStatus, hasNoResponse } from '@/api/axiosClient';
 import useMessageCurrency from '@/hooks/useMessageCurrency';
+import { beginAttempt, clearDraft, endAttempt, sentOnlyThis } from '@/utils/fightDraft';
+import { formatMoney } from '@/utils/format';
 
 const NO_RESPONSE =
   'No se recibió respuesta del servidor. Revisa tu conexión y que el backend esté encendido. Si la ronda ya se había creado, no pasa nada: ' +
   'pulsa «Distribuir» otra vez y el backend reconocerá el reintento (no duplica la ronda ni repite los mensajes de WhatsApp).';
+const PREVIEW_CHANGED =
+  'No se guardó nada: mientras revisabas se guardó otro cambio y los mensajes ya no eran los que viste. Aquí están los nuevos; revísalos y pulsa «Distribuir» otra vez.';
+const VOIDED_BEFORE = 'La pelea del intento anterior se guardó y después se anuló. Para guardar esta, pulsa «Distribuir» otra vez.';
+const OTHER_FIGHT = 'Esta pelea todavía no se guardó. Revisa los mensajes y pulsa «Distribuir».';
+
+/** El reintento encontró una pelea ya guardada que puede no ser la de la pantalla: decide el operador. */
+function AlreadySaved({ round, onSame, onOther }) {
+  const label = round.fightNumber ? `Pelea ${round.fightNumber}` : 'pelea';
+  return (
+    <Alert severity="warning" data-testid="already-saved" sx={{ mt: 2 }}>
+      El intento que quedó sin respuesta sí se había guardado: <strong>{label}</strong>, {formatMoney(round.totalBet, round.currency)} apostados.
+      Lo que ves en pantalla no se guardó: si cambiaste algo después de ese intento, corrígelo editando la pelea guardada. ¿Es la misma pelea?
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mt: 1.5 }}>
+        <Button size="small" variant="contained" onClick={onSame}>
+          Es la misma
+        </Button>
+        <Button size="small" variant="outlined" color="inherit" onClick={onOther}>
+          Es otra pelea
+        </Button>
+      </Box>
+    </Alert>
+  );
+}
 
 /**
  * Diálogo "Nueva pelea": paso 1 = CreateRoundPanel (lista pegada, formulario y cálculo),
  * paso 2 = ResultsPreview (previsualización + mensajes de WhatsApp + foto + Distribuir).
+ * Con algo cargado, cerrar pregunta antes de descartarlo.
  *
  * Al distribuir con éxito llama a `onDistributed({ response, calculation })`;
  * el padre cierra el diálogo y refresca banco e historial.
@@ -38,15 +67,26 @@ export default function CreateRoundDialog({ open, onClose, region, onDistributed
   const [distributing, setDistributing] = useState(false);
   const [updating, setUpdating] = useState(false); // rehaciendo los textos con otra moneda
   const [error, setError] = useState(null);
+  const [alreadySaved, setAlreadySaved] = useState(null); // respuesta de un reintento que quizá no guardó lo que se ve
+  const [confirmingClose, setConfirmingClose] = useState(false);
   const messageCurrency = useMessageCurrency();
   const resultsRef = useRef(null);
-  // Intento de distribución en curso: { signature, key }. Cada intento lleva su propia Idempotency-Key y
-  // un reintento IDÉNTICO (mismos datos y misma foto) reutiliza la misma, para que el backend nunca cree
-  // dos rondas si la primera respuesta se perdió.
-  const attemptRef = useRef(null);
+  const loadedRef = useRef(false); // hay algo en el formulario que se perdería
+  const sessionRef = useRef(0); // cambia al cerrar: lo que llegue de una apertura anterior se ignora
+
+  const handleLoaded = useCallback((loaded) => {
+    loadedRef.current = loaded;
+  }, []);
 
   const handleClose = () => {
-    if (!distributing) onClose();
+    if (distributing) return;
+    if (loadedRef.current) setConfirmingClose(true);
+    else onClose();
+  };
+  const handleDiscard = () => {
+    clearDraft(region.code);
+    setConfirmingClose(false);
+    onClose();
   };
 
   const showResults = () => resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -57,40 +97,58 @@ export default function CreateRoundDialog({ open, onClose, region, onDistributed
     setError(null);
   };
 
-  /** Vuelve a pedir los textos con lo elegido; null = se canceló. */
-  const refreshMessages = async (pending) => {
+  /** Vuelve a pedir los textos con lo elegido; null = se canceló. `notice` queda a la vista con los nuevos. */
+  const refreshMessages = async (pending, notice = null) => {
+    const session = sessionRef.current;
     const request = await pending;
-    if (!request) return;
+    if (!request || session !== sessionRef.current) return;
     setUpdating(true);
     setError(null);
     try {
-      setResult({ ...(await previewRound(request)), request });
+      const next = { ...(await previewRound(request)), request };
+      if (session !== sessionRef.current) return;
+      setResult(next);
+      setError(notice);
     } catch (e) {
+      if (session !== sessionRef.current) return;
       setError(getErrorMessage(e, 'No se pudieron actualizar los mensajes. Inténtalo de nuevo.'));
+      // Los textos que se ven ya no valen: hay que volver a calcular
+      if (notice) setResult(null);
     } finally {
-      setUpdating(false);
+      if (session === sessionRef.current) setUpdating(false);
     }
+  };
+
+  /** La pelea quedó guardada: no hay nada que recuperar, y la próxima lleva otra clave. */
+  const finish = async (response) => {
+    endAttempt();
+    clearDraft(region.code);
+    await onDistributed?.({ response, calculation: result.calculation });
   };
 
   const handleDistribute = async (photo) => {
     if (!result) return;
     setDistributing(true);
     setError(null);
-
-    const signature = JSON.stringify([result.request, photo?.name, photo?.size, photo?.lastModified]);
-    if (attemptRef.current?.signature !== signature) attemptRef.current = { signature, key: newIdempotencyKey() };
+    const attempt = beginAttempt(JSON.stringify([result.request, photo?.name, photo?.size, photo?.lastModified]), newIdempotencyKey);
 
     try {
-      const response = await distributeRound({ ...result.request, photo, idempotencyKey: attemptRef.current.key });
-      attemptRef.current = null; // distribuida: el siguiente intento será otro y usará una clave nueva
-      await onDistributed?.({ response, calculation: result.calculation });
+      const response = await distributeRound({ ...result.request, previewToken: result.previewToken, photo, idempotencyKey: attempt.key });
+      // Con la misma clave se mandó más de una versión: la guardada puede no ser la que está en pantalla
+      if (response.replayed && !sentOnlyThis()) setAlreadySaved(response);
+      else await finish(response);
     } catch (e) {
-      // Si el servidor rechazó la petición (4xx) el intento terminó: el próximo lleva clave nueva. Si el
-      // resultado es incierto (sin respuesta, tiempo agotado, 5xx), se conserva la clave para reintentar.
+      // Un rechazo (4xx) dice que ESTE envío no se guardó. Sin respuesta, con el tiempo agotado o un 5xx no se sabe,
+      // y la clave se conserva pase lo que pase hasta averiguarlo.
       const status = getErrorStatus(e);
-      if (status >= 400 && status < 500) attemptRef.current = null;
+      const code = getErrorCode(e);
+      if (status >= 400 && status < 500) attempt.rejected();
       const message = getErrorMessage(e, 'No se pudo distribuir la ronda. Inténtalo de nuevo.');
-      if (hasNoResponse(e)) setError(NO_RESPONSE);
+      if (code === 'ROUND_VOIDED') {
+        endAttempt();
+        setError(VOIDED_BEFORE);
+      } else if (code === 'PREVIEW_CHANGED') await refreshMessages(result.request, PREVIEW_CHANGED);
+      else if (hasNoResponse(e)) setError(NO_RESPONSE);
       else if (status >= 500) setError(`${message} Puedes volver a pulsar «Distribuir»: reintentar no duplica la ronda.`);
       else setError(message);
     } finally {
@@ -98,11 +156,20 @@ export default function CreateRoundDialog({ open, onClose, region, onDistributed
     }
   };
 
+  const handleOtherFight = () => {
+    endAttempt();
+    setAlreadySaved(null);
+    refreshMessages(result.request, OTHER_FIGHT); // la que ya se guardó cambia el número y los saldos de esta
+  };
+
   // Al terminar la animación de cierre, el diálogo vuelve a su estado inicial (formulario limpio)
   const resetAfterClose = () => {
+    sessionRef.current += 1;
     setResult(null);
     setError(null);
+    setAlreadySaved(null);
     setDistributing(false);
+    setUpdating(false);
     messageCurrency.reset();
   };
 
@@ -143,10 +210,15 @@ export default function CreateRoundDialog({ open, onClose, region, onDistributed
       <DialogContent sx={{ pt: 2 }}>
         <CreateRoundPanel
           region={region}
-          disabled={distributing || updating}
+          disabled={distributing || updating || Boolean(alreadySaved)}
           prepare={messageCurrency.prepare}
           onCalculated={handleCalculated}
-          onChange={() => result && setResult(null)} // si editan el formulario, el cálculo anterior queda obsoleto
+          onLoaded={handleLoaded}
+          onChange={() => {
+            // Si editan el formulario, el cálculo anterior queda obsoleto
+            if (result) setResult(null);
+            setAlreadySaved(null);
+          }}
         />
 
         {/* onEntered: mientras se despliega, el navegador descarta el desplazamiento */}
@@ -156,15 +228,17 @@ export default function CreateRoundDialog({ open, onClose, region, onDistributed
               <ResultsPreview
                 calculation={result.calculation}
                 fightNumber={result.fightNumber}
+                fightNumberTaken={result.fightNumberTaken}
                 messages={result.messages}
                 region={region}
                 distributing={distributing}
                 error={error}
+                notice={alreadySaved && <AlreadySaved round={alreadySaved.round} onSame={() => finish(alreadySaved)} onOther={handleOtherFight} />}
                 updating={updating}
                 messageCurrency={
                   <MessageCurrencyPicker
                     request={result.request}
-                    disabled={distributing || updating}
+                    disabled={distributing || updating || Boolean(alreadySaved)}
                     onChoose={(person, currency) => refreshMessages(messageCurrency.choose(result.request, person, currency))}
                     onEditRate={() => refreshMessages(messageCurrency.editRate(result.request))}
                   />
@@ -176,6 +250,16 @@ export default function CreateRoundDialog({ open, onClose, region, onDistributed
         </Collapse>
       </DialogContent>
       <MessageCurrencyDialog question={messageCurrency.question} />
+      <ConfirmDialog
+        open={confirmingClose}
+        title="¿Cerrar y descartar la pelea?"
+        confirmLabel="Descartar"
+        cancelLabel="Seguir cargando"
+        onConfirm={handleDiscard}
+        onCancel={() => setConfirmingClose(false)}
+      >
+        Todavía no se guardó: si cierras, se pierde lo que cargaste.
+      </ConfirmDialog>
     </Dialog>
   );
 }

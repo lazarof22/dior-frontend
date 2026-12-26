@@ -48,6 +48,13 @@ export function whatsappState(entry) {
   }
 }
 
+/**
+ * Cuántos mensajes hay detrás de unas jugadas: las de un apostador de la agenda comparten el suyo y, sin agenda, las
+ * de un teléfono que se viró también.
+ */
+const countMessages = (operations) => new Set(operations.map((op) => op.bettorId ?? (op.virado ? phoneDigits(op) : `jugada-${op.id}`))).size;
+const phoneDigits = (op) => String(op.phoneE164 ?? op.phone).replace(/\D/g, '');
+
 /** "4 enviados · 1 pendiente · 1 falló · 1 sin WhatsApp" */
 export function whatsappSummary(operations) {
   const counts = { SENT: 0, PENDING: 0, FAILED: 0, CANCELED: 0, NONE: 0 };
@@ -84,7 +91,7 @@ export default function RoundEntries({ round, region, onResend, onFixPhone }) {
   const [resending, setResending] = useState(false);
   const canResend = Boolean(onResend) && !round.voided;
   const canFix = Boolean(onFixPhone) && !round.voided;
-  const failed = useMemo(() => operations.filter((op) => whatsappState(op).key === 'FAILED').length, [operations]);
+  const failed = useMemo(() => countMessages(operations.filter((op) => whatsappState(op).key === 'FAILED')), [operations]);
   const invalidPhones = useMemo(() => operations.filter((op) => op.whatsappError === 'invalid_phone').length, [operations]);
   const resend = async (...args) => {
     setResending(true);

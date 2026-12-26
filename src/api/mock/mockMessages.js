@@ -48,13 +48,13 @@ function fightMoney(value, currency) {
   return `${amount} ${currency}`;
 }
 
-function balanceLine(label, value, currency) {
-  const side = value > 0 ? 'arriba 🟢' : value < 0 ? 'abajo 🔴' : '⚪';
-  return `${label} ${fightMoney(value, currency)} ${side}`;
+function balanceLine(label, amounts) {
+  const parts = amounts.map(({ amount, currency }) => `${fightMoney(amount, currency)} ${amount > 0 ? 'arriba 🟢' : amount < 0 ? 'abajo 🔴' : '⚪'}`);
+  return `${label} ${parts.join(' y ')}`;
 }
 
 /** Un importe ya calculado, en la otra moneda: redondeo al centavo, mitad hacia arriba, como el backend. */
-function exchange(amount, to, rate) {
+export function exchange(amount, to, rate) {
   const cents = BigInt(Math.round(Math.abs(amount) * 100));
   const units = BigInt(Math.round(rate * 10 ** EXCHANGE_RATE.decimals));
   const one = 10n ** BigInt(EXCHANGE_RATE.decimals);
@@ -73,7 +73,7 @@ function fightLines(ops, { winner, currency: own, exchangeRate, fightNumber }, b
     ops[0].whatsappType === 'SWITCHED_BOTH'
       ? [title, `Bando ganador: ${winner}`, `🟢 Ganas ${fightMoney(won, currency)}`, `🔴 Pierdes ${fightMoney(lost, currency)}`]
       : [ops[0].won ? `${title} GANAS ${fightMoney(won, currency)} ✅` : `${title} PIERDES ${fightMoney(lost, currency)} ❌`];
-  if (balance) lines.push(balanceLine('📊 Hoy vas', told(balance.today), currency), balanceLine('📆 Acumulado Semana:', told(balance.week), currency));
+  if (balance) lines.push(balanceLine('📊 Hoy vas', balance.today), balanceLine('📆 Acumulado Semana:', balance.week));
   return lines;
 }
 
@@ -82,7 +82,8 @@ const singleType = (op) =>
 
 /**
  * Los mensajes de una ronda normalizada (`{ operations, currency, winner, fightNumber }`), en el orden de las jugadas:
- * [{ type, phone, phoneE164, names, ops, text }]. `balances` = Map(bettorId → { today, week }).
+ * [{ type, phone, phoneE164, names, ops, text }]. `balances` = Map(bettorId → { today, week }), cada uno una
+ * lista [{ currency, amount }] que ya viene en la moneda del mensaje.
  */
 export function buildMessages(settlement, { correction = false, balances } = {}) {
   const { operations = [], currency = 'USD', winner = '', fightNumber = null, exchangeRate = null } = settlement ?? {};

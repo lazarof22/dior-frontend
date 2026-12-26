@@ -1,5 +1,6 @@
 import { getBettors, getRounds, havanaDate, saveBettors } from './mockDb';
 import { ApiError, resolvePhone, validationError } from './mockEngine';
+import { exchange } from './mockMessages';
 import { round2 } from '@/utils/format';
 import { nameKey } from '@/utils/bettorName';
 
@@ -115,25 +116,55 @@ export function bettorHistory(id, { limit, offset }) {
 
 /* ───────────────────────── Peleas ───────────────────────── */
 
-/** Saldo del día y de la semana de cada apostador de la ronda, con ella incluida y sin las posteriores. */
+const addDays = (date, days) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * Saldo del día y de la semana de cada apostador de la ronda, con todas sus peleas vigentes y en la moneda de su
+ * mensaje. Cada pelea se convierte con su cambio o, si no tiene, con el de esta; sin ninguno, va aparte.
+ */
 export function fightBalances(round) {
-  const before = getRounds().filter(
-    (other) =>
-      other.id !== round.id &&
-      !other.voidedAt &&
-      other.currency === round.currency &&
-      other.fightDate &&
-      other.fightDate >= weekStart(round.fightDate) &&
-      other.fightDate <= round.fightDate &&
-      (!round.createdAt || other.createdAt < round.createdAt),
-  );
+  const monday = weekStart(round.fightDate);
+  const sunday = addDays(monday, 6);
+  const others = getRounds().filter((other) => other.id !== round.id && !other.voidedAt && other.fightDate >= monday && other.fightDate <= sunday);
   const ids = new Set(round.entries.map((entry) => entry.bettorId).filter(Boolean));
+
   return new Map(
     [...ids].map((id) => {
-      const own = (rounds) => sumNet([...rounds, round].flatMap((item) => item.entries.filter((entry) => entry.bettorId === id)));
-      return [id, { today: own(before.filter((other) => other.fightDate === round.fightDate)), week: own(before) }];
+      const own = (fight) => fight.entries.filter((entry) => entry.bettorId === id);
+      const told = (round.exchangeRate == null ? null : own(round)[0].messageCurrency) ?? round.currency;
+      const balance = (fights) => {
+        const total = new Map([[told, 0]]);
+        fights.forEach((fight) => {
+          const rate = fight.exchangeRate ?? round.exchangeRate;
+          const same = fight.currency === told || rate == null;
+          const currency = same ? fight.currency : told;
+          total.set(currency, round2((total.get(currency) ?? 0) + (same ? sumNet(own(fight)) : exchange(sumNet(own(fight)), told, rate))));
+        });
+        return [...total].filter(([currency, amount]) => currency === told || amount !== 0).map(([currency, amount]) => ({ currency, amount }));
+      };
+      return [id, { today: balance([round, ...others.filter((other) => other.fightDate === round.fightDate)]), week: balance([round, ...others]) }];
     }),
   );
+}
+
+/** true si otra pelea vigente del mismo día ya lleva ese número. */
+export const isFightNumberTaken = ({ id, fightDate, fightNumber }) =>
+  fightNumber != null && getRounds().some((round) => round.id !== id && !round.voidedAt && round.fightDate === fightDate && round.fightNumber === fightNumber);
+
+/** Buscador del historial: nombre, teléfono (4 cifras o más), número de pelea o fecha (25/12). */
+export function matchesSearch(round, text) {
+  const query = String(text ?? '').trim();
+  if (!query) return true;
+  const key = nameKey(query);
+  if (key && round.entries.some((entry) => nameKey(entry.bettorName).includes(key))) return true;
+  const digits = query.replace(/\D/g, '');
+  if (digits.length >= 4 && /^[\d\s+().-]+$/.test(query) && round.entries.some((entry) => String(entry.phone).replace(/\D/g, '').includes(digits))) return true;
+  const fight = /^(?:pelea\s*)?#?(\d{1,4})$/i.exec(query);
+  if (fight && round.fightNumber === Number(fight[1])) return true;
+  const date = /^(\d{1,2})\/(\d{1,2})(?:\/(?:20)?(\d{2}))?$/.exec(query);
+  if (!date) return false;
+  const [year, month, day] = (round.fightDate ?? havanaDate(new Date(round.createdAt))).split('-');
+  return Number(day) === Number(date[1]) && Number(month) === Number(date[2]) && (!date[3] || year.slice(2) === date[3]);
 }
 
 /** Número pedido o el siguiente del día. */

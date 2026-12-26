@@ -23,15 +23,17 @@ const ISSUE_TEXT = {
   invalid_amount: 'el monto debe ser mayor que 0',
 };
 
+/** `read` = { lines, currency } de la última lista cargada; con ella el cuadro se pliega, salvo que `open`. */
+export const EMPTY_LIST = { text: '', currency: null, read: null, open: false };
+
 /**
  * Cuadro para pegar la lista de WhatsApp. La lee el backend; `onRead(list, currency)` entrega el resultado, que
- * se revisa en las filas del formulario. La lista no dice la moneda, así que hay que elegirla antes de leer.
+ * se revisa en las filas del formulario, y resuelve en false si se prefirió conservar las que había. La lista no
+ * dice la moneda, así que hay que elegirla antes de leer. Lo escrito (`value`) vive en el formulario.
  */
-export default function PasteListBox({ disabled, onRead }) {
-  const [text, setText] = useState('');
-  const [currency, setCurrency] = useState(null);
+export default function PasteListBox({ value, onChange, disabled, onRead }) {
+  const { text, currency, read, open } = value;
   const [asked, setAsked] = useState(false); // ya intentó leer: se señala lo que falte
-  const [read, setRead] = useState(null); // líneas leídas; con la lista ya cargada el cuadro se pliega
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
@@ -46,8 +48,8 @@ export default function PasteListBox({ disabled, onRead }) {
         setError('No se encontró ninguna apuesta en el texto.');
         return;
       }
-      onRead(list, currency);
-      setRead(list.pairs.length);
+      const loaded = await onRead(list, currency);
+      onChange({ open: false, ...(loaded ? { read: { lines: list.pairs.length, currency } } : {}) });
     } catch (e) {
       setError(getErrorMessage(e, 'No se pudo leer la lista. Inténtalo de nuevo.'));
     } finally {
@@ -57,14 +59,14 @@ export default function PasteListBox({ disabled, onRead }) {
 
   const frame = { p: { xs: 1.5, sm: 2 }, borderRadius: '20px', backgroundColor: alpha(colors.mint, 0.05), border: `1px solid ${alpha(colors.mint, 0.25)}` };
 
-  if (read != null) {
+  if (read && !open) {
     return (
       <Stack direction="row" spacing={1.5} useFlexGap role="status" sx={{ ...frame, alignItems: 'center', flexWrap: 'wrap' }}>
         <CheckCircleRounded sx={{ color: 'success.main' }} />
         <Typography sx={{ flex: 1, minWidth: 180, fontWeight: 600 }}>
-          {plural(read, 'línea cargada', 'líneas cargadas')} en {currency}. Revisa las filas antes de calcular.
+          {plural(read.lines, 'línea cargada', 'líneas cargadas')} en {read.currency}. Revisa las filas antes de calcular.
         </Typography>
-        <Button size="small" onClick={() => setRead(null)} disabled={disabled}>
+        <Button size="small" onClick={() => onChange({ open: true })} disabled={disabled}>
           Cambiar la lista
         </Button>
       </Stack>
@@ -82,7 +84,7 @@ export default function PasteListBox({ disabled, onRead }) {
         fullWidth
         value={text}
         disabled={disabled || busy}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => onChange({ text: e.target.value })}
         error={asked && !text.trim()}
         helperText={asked && !text.trim() ? 'Pega la lista' : 'Pega el mensaje completo, con el encabezado. También puedes cargar las filas a mano.'}
         slotProps={{ inputLabel: { shrink: true } }}
@@ -91,7 +93,7 @@ export default function PasteListBox({ disabled, onRead }) {
         <Typography variant="overline" sx={{ color: asked && !currency ? 'error.light' : 'text.secondary', lineHeight: 1 }}>
           {asked && !currency ? 'Elige la moneda' : 'Montos en'}
         </Typography>
-        <ToggleButtonGroup exclusive size="small" value={currency} onChange={(_, next) => next && setCurrency(next)} disabled={disabled || busy} aria-label="Moneda de la lista">
+        <ToggleButtonGroup exclusive size="small" value={currency} onChange={(_, next) => next && onChange({ currency: next })} disabled={disabled || busy} aria-label="Moneda de la lista">
           {CURRENCIES.map((code) => (
             <ToggleButton key={code} value={code} sx={{ px: 2.25, py: 0.75 }}>
               {code}
@@ -145,6 +147,21 @@ export function ListIssues({ issues, blocking, disabled, onAddRows, onDiscard, r
           </Stack>
         ))}
       </Stack>
+    </Alert>
+  );
+}
+
+/** Líneas repetidas o de alguien contra sí mismo: puede estar bien, así que avisa sin impedir el cálculo. */
+export function ListWarnings({ lines }) {
+  if (lines.length === 0) return null;
+  return (
+    <Alert severity="warning" variant="outlined" role="status" data-testid="list-warnings">
+      <Typography sx={{ fontWeight: 700 }}>Revisa si están bien antes de calcular:</Typography>
+      {lines.map(({ source, text }) => (
+        <Typography key={`${source}-${text}`} variant="body2" sx={{ mt: 0.5, overflowWrap: 'anywhere' }}>
+          «{source}»: {text}.
+        </Typography>
+      ))}
     </Alert>
   );
 }

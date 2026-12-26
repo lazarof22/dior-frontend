@@ -13,6 +13,7 @@ import ArrowForwardRounded from '@mui/icons-material/ArrowForwardRounded';
 import CheckCircleRounded from '@mui/icons-material/CheckCircleRounded';
 import PersonRemoveRounded from '@mui/icons-material/PersonRemoveRounded';
 import WhatsApp from '@mui/icons-material/WhatsApp';
+import FightNumberTaken from './FightNumberTaken';
 import SettlementView from './SettlementView';
 import { ChatBackdrop, WhatsAppBubble } from './WhatsAppPreview';
 import { CURRENCIES, REASON_MAX } from '@/config/app';
@@ -217,7 +218,7 @@ function MessagesImpact({ messages, previews }) {
  * `messageCurrency` es el selector de moneda de los mensajes; `updating` = se está rehaciendo la vista previa.
  * `alert` es el aviso del intento de guardado (revisión vencida, ronda anulada, error del servidor).
  */
-export default function EditPreviewPanel({ preview, region, messageCurrency, updating = false, confirming, alert, onBack, onConfirm }) {
+export default function EditPreviewPanel({ preview, fightNumber, region, messageCurrency, updating = false, confirming, alert, onBack, onConfirm }) {
   const [confirmed, setConfirmed] = useState(false);
   const [reason, setReason] = useState('');
   // Lo confirmado vale para lo que se vio: si la vista previa cambia, hay que volver a marcarlo
@@ -238,6 +239,7 @@ export default function EditPreviewPanel({ preview, region, messageCurrency, upd
         headingLevel="h2"
       />
 
+      {preview.fightNumberTaken && <FightNumberTaken fightNumber={fightNumber} when="ese día" />}
       <BankImpact bank={bank} />
       {messageCurrency}
       <MessagesImpact messages={messages} previews={previews} />

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -83,22 +83,6 @@ const sideLabel = (round, fallback) => {
 };
 
 const rowStatus = (round) => (round.voided ? STATUS_CHIP.VOIDED : STATUS_CHIP.ACTIVE);
-
-/** Texto en el que busca el buscador (solo las rondas de la página cargada). */
-const haystack = (round, fallback) =>
-  [
-    round.id,
-    round.fightNumber ? `pelea ${round.fightNumber}` : '',
-    formatDate(round.date),
-    (REGIONS[round.region] ?? fallback).label,
-    sideLabel(round, fallback),
-    rowStatus(round).label,
-    round.currency,
-    formatMoney(round.totalBet, round.currency),
-    ...round.operations.flatMap((op) => [op.name, op.phone]),
-  ]
-    .join(' ')
-    .toLowerCase();
 
 function FilterGroup({ label, value, options, onChange }) {
   return (
@@ -381,7 +365,7 @@ function SkeletonRows() {
  * jugadas reenviar los mensajes fallidos o corregir un teléfono.
  *
  *  - `filters` = { region: 'ALL' | 'RD' | 'CUBA', currency: 'ALL' | 'USD' | 'CUP', voided: boolean }
- *  - `query` (el buscador; `onQueryChange` avisa lo escrito) filtra solo las rondas de la página cargada.
+ *  - `query` es lo escrito en el buscador (`onQueryChange`). Busca el servidor, en todas las páginas: aquí no se filtra.
  */
 export default function HistoryTable({
   rounds,
@@ -412,9 +396,7 @@ export default function HistoryTable({
       return next;
     });
 
-  const q = query.trim().toLowerCase();
-  const visible = useMemo(() => (q ? rounds.filter((round) => haystack(round, region).includes(q)) : rounds), [rounds, q, region]);
-
+  const searching = query.trim() !== '';
   const lastPage = Math.max(0, Math.ceil(total / pageSize) - 1);
   const hasFilters = filters.region !== 'ALL' || filters.currency !== 'ALL' || filters.voided;
   const showRegion = filters.region === 'ALL';
@@ -428,8 +410,8 @@ export default function HistoryTable({
         <InputBase
           value={query}
           onChange={(e) => onQueryChange?.(e.target.value)}
-          placeholder="Buscar nombre o teléfono…"
-          slotProps={{ input: { 'aria-label': 'Buscar en el historial' } }}
+          placeholder="Nombre, teléfono, pelea o fecha…"
+          slotProps={{ input: { 'aria-label': 'Buscar en el historial', maxLength: 60 } }}
           startAdornment={<SearchRounded sx={{ mr: 1, fontSize: 20, color: 'text.secondary' }} />}
           sx={{ order: 3, flex: { xs: '1 0 100%', sm: '0 1 260px' }, ml: { sm: 'auto' }, mt: { xs: 1.25, sm: 0 }, height: 40, px: 1.75, borderRadius: 999, fontSize: '0.875rem', backgroundColor: alpha('#FFFFFF', 0.045), border: `1px solid ${alpha('#FFFFFF', 0.09)}` }}
         />
@@ -450,12 +432,6 @@ export default function HistoryTable({
           label={<Typography sx={{ fontSize: '0.875rem', fontWeight: 600 }}>Ver anuladas</Typography>}
         />
       </Stack>
-
-      {q && (
-        <Typography variant="caption" role="status" sx={{ display: 'block', mb: 1, color: 'text.secondary' }}>
-          Buscando «{query.trim()}» solo entre las {plural(rounds.length, 'ronda', 'rondas')} de esta página.
-        </Typography>
-      )}
 
       <GlassCard elevation={0} aria-busy={loading} sx={{ borderRadius: '24px', containerType: 'inline-size', containerName: CONTAINER }}>
         {/* Al cambiar de página o de filtro las filas anteriores se atenúan hasta que llegan las nuevas */}
@@ -515,13 +491,13 @@ export default function HistoryTable({
                 </TableRow>
               )}
 
-              {!loading && !error && visible.length === 0 && (
+              {!loading && !error && rounds.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={8} align="center" sx={{ py: 6, whiteSpace: 'normal' }}>
                     <InboxRounded sx={{ fontSize: 40, color: colors.textDisabled }} />
                     <Typography sx={{ mt: 1, fontWeight: 600 }}>
-                      {rounds.length > 0
-                        ? 'Ninguna ronda de esta página coincide con la búsqueda'
+                      {searching
+                        ? `Ninguna ronda ${filters.voided ? 'anulada ' : ''}coincide con «${query.trim()}»`
                         : filters.voided
                           ? 'No hay rondas anuladas con estos filtros'
                           : hasFilters
@@ -529,8 +505,8 @@ export default function HistoryTable({
                             : `Todavía no hay rondas liquidadas en ${region.label}`}
                     </Typography>
                     <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-                      {rounds.length > 0
-                        ? 'Borra la búsqueda o pasa a otra página.'
+                      {searching
+                        ? 'Se buscó en todo el historial con los filtros de arriba. Prueba con «Todas» o con «Ver anuladas».'
                         : hasFilters
                           ? 'Cambia la región o la moneda, o quita "Ver anuladas".'
                           : 'Crea una apuesta y distribúyela para verla aquí.'}
@@ -540,7 +516,7 @@ export default function HistoryTable({
               )}
 
               {!error &&
-                visible.map((round) => (
+                rounds.map((round) => (
                   <RoundRow
                     key={round.id}
                     round={round}
