@@ -5,7 +5,7 @@ import RoundForm from '@/components/rounds/RoundForm';
 import useAgenda from '@/hooks/useAgenda';
 import { previewRound } from '@/api/rounds.api';
 import { getErrorMessage } from '@/api/axiosClient';
-import { clearDraft, mayBeSaved, readDraft, saveDraft } from '@/utils/fightDraft';
+import { abandonAttempt, clearDraft, mayBeSaved, readDraft, saveDraft } from '@/utils/fightDraft';
 
 /**
  * Paso 1 de "Nueva pelea" (POST /api/rounds/preview): pegar la lista o cargar las apuestas a mano, y el botón
@@ -34,6 +34,7 @@ export default function CreateRoundPanel({ region, disabled = false, prepare = a
   );
 
   const startOver = () => {
+    abandonAttempt();
     setDraft(null);
     setVersion((n) => n + 1);
     onChange?.();

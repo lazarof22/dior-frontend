@@ -7,15 +7,21 @@ import { MemoryRouter } from 'react-router-dom';
 import { useState } from 'react';
 import axiosClient from '@/api/axiosClient';
 import { mockAdapter } from '@/api/mock/mockAdapter';
+import { normalizeRound } from '@/api/normalizers';
 import { getHistory, updateRound } from '@/api/rounds.api';
 import CreateRoundDialog from '@/components/rounds/CreateRoundDialog';
 import HistoryTable from '@/components/rounds/HistoryTable';
 import RoundEntries from '@/components/rounds/RoundEntries';
 import RoundForm from '@/components/rounds/RoundForm';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
+import { BankProvider } from '@/context/BankContext';
+import { NotificationsProvider } from '@/context/NotificationsContext';
+import EditRoundPage from '@/pages/EditRoundPage';
 import diorTheme from '@/theme/diorTheme';
 import { amountText, parseAmount, parseRate, readLastRate, saveLastRate } from '@/utils/exchange';
+import { readDraft } from '@/utils/fightDraft';
 import { REGIONS } from '@/utils/regions';
+import { UNAUTHORIZED_EVENT } from '@/utils/session';
 import { renderWithTheme } from './helpers';
 
 /** Lo que podía ensuciar el registro de una pelea sin que el operador se diera cuenta (auditoría del 2026-12-25). */
@@ -241,6 +247,46 @@ describe('reintentar una distribución sin respuesta', () => {
     expect(onLateAnswer).toHaveBeenLastCalledWith({ saved: false, message: expect.stringMatching(/no se guardó.*Koki.*Mario/) });
   });
 
+  it('otra pelea idéntica, cargada después de descartar o empezar de cero, no pasa por la que se cortó', async () => {
+    for (const abandon of [
+      async () => {
+        await user.click(button('Cerrar'));
+        await user.click(within(await discard()).getByRole('button', { name: 'Descartar' }));
+        await closed();
+        await user.click(openButton());
+      },
+      async () => {
+        cleanup();
+        openDialog();
+        await user.click(button('Empezar de cero'));
+      },
+    ]) {
+      distribute = [fail, replay];
+      openDialog();
+      await calculate();
+      await distributeNow();
+      await screen.findByTestId('distribute-error');
+      await abandon();
+      await calculate();
+      await distributeNow();
+      expect((await screen.findByTestId('already-saved')).textContent).toMatch(/Koki, Mario/);
+      cleanup();
+      sessionStorage.clear();
+    }
+  });
+
+  it('si se sale y el envío queda sin respuesta, dice que no se sabe', async () => {
+    const onLateAnswer = vi.fn();
+    const first = later();
+    distribute = [() => first.promise.then(fail)];
+    openDialog({ onLateAnswer });
+    await calculate();
+    await distributeNow();
+    cleanup();
+    await first.arrive();
+    expect(onLateAnswer).toHaveBeenLastCalledWith({ saved: null, message: expect.stringMatching(/No sabemos si.*Koki, Mario.*historial/) });
+  });
+
   it('un rechazo suelta la clave: una pestaña duplicada no la comparte', async () => {
     distribute = [
       () => {
@@ -379,6 +425,60 @@ describe('se guarda lo que se aprobó', () => {
     expect(sent().map(({ form }) => form.get('previewToken'))).toEqual(['token-1', 'token-2']);
   });
 
+  it('si tampoco se pueden traer los mensajes nuevos, dice que no se guardó y se puede cerrar', async () => {
+    distribute = [
+      () => {
+        throw rejected(409, 'PREVIEW_CHANGED', 'cambió');
+      },
+    ];
+    openDialog();
+    await calculate();
+    previewReply = () => {
+      throw noResponse();
+    };
+    await distributeNow();
+    expect((await screen.findByTestId('distribute-error')).textContent).toMatch(/No se guardó/);
+    expect(screen.queryByRole('button', { name: 'Distribuir' })).toBeNull();
+    expect(button('Cerrar').disabled).toBe(false);
+  });
+
+  it('la pantalla de editar manda la huella y, si cambió, muestra lo nuevo y pide confirmar otra vez', async () => {
+    const entries = [koki, mario].map((person, i) => ({ id: `e${i}`, bettorId: person.id, bettorName: person.name, phone: person.phone, phoneE164: person.phone, selectedColor: i ? 'BLANCO' : 'AZUL', rawAmount: 20, amountCurrency: 'USD', amountBet: 20 }));
+    const round = normalizeRound({ ...savedRound(8), currency: 'USD', fightDate: '2026-12-25', revision: 1, entries });
+    let current = { revision: 1, token: 'viejo', caption: 'KOKI ANTES' };
+    post.mockImplementation(async () => ({
+      data: { settlement: { ...savedRound(8), currency: 'USD', entries }, revision: current.revision, bank: {}, messages: { resend: [{ phone: koki.phone, reasons: ['AMOUNT'] }], unchanged: 1, removed: [] }, previews: [{ phone: koki.phone, bettorNames: ['Koki'], type: 'SINGLE_WIN', caption: current.caption }], previewToken: current.token, fightNumberTaken: false },
+    }));
+    const put = vi.spyOn(axiosClient, 'put').mockImplementation(async () => {
+      throw rejected(409, 'PREVIEW_CHANGED', 'cambió');
+    });
+    renderWithTheme(
+      <MemoryRouter initialEntries={[{ pathname: '/rondas/r-8/editar', state: { round } }]}>
+        <BankProvider>
+          <NotificationsProvider>
+            <EditRoundPage id="r-8" />
+          </NotificationsProvider>
+        </BankProvider>
+      </MemoryRouter>,
+    );
+    await user.click(button('Vista previa'));
+    await screen.findByText('KOKI ANTES');
+    await user.click(screen.getByRole('checkbox'));
+    current = { revision: 1, token: 'nuevo', caption: 'KOKI AHORA' };
+    await user.click(button(/Confirmar edición/));
+    await screen.findByText('KOKI AHORA');
+    expect(put.mock.calls[0][1].previewToken).toBe('viejo');
+    expect(screen.getByText(/No se guardó nada/)).toBeTruthy();
+    expect(screen.getByRole('checkbox').checked).toBe(false);
+
+    // Otra pestaña editó esta misma ronda: hay que recargarla, no volver a confirmar
+    await user.click(screen.getByRole('checkbox'));
+    current = { revision: 2, token: 'otro', caption: 'KOKI DESPUÉS' };
+    await user.click(button(/Confirmar edición/));
+    expect(await screen.findByTestId('revision-mismatch')).toBeTruthy();
+    expect(put.mock.calls[1][1].previewToken).toBe('nuevo');
+  });
+
   it('también al confirmar una edición', async () => {
     const put = vi.spyOn(axiosClient, 'put').mockResolvedValue({ data: {} });
     await updateRound('r', { expectedRevision: 1, previewToken: 'abc', region: 'CUBA', winner: 'AZUL', currency: 'USD', bettors: [] });
@@ -504,6 +604,8 @@ describe('no perder lo cargado', () => {
     await readList();
     cleanup();
     renderWithTheme(<AuthProvider><Session /></AuthProvider>);
+    act(() => window.dispatchEvent(new Event(UNAUTHORIZED_EVENT)));
+    expect(readDraft('CUBA')).not.toBeNull();
     await user.click(button('salir'));
     cleanup();
     openDialog();

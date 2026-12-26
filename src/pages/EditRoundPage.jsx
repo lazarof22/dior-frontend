@@ -31,7 +31,7 @@ import { formatDateTime, plural, shortId } from '@/utils/format';
 import { choicesOf } from '@/utils/messageCurrency';
 import { DEFAULT_REGION, REGIONS } from '@/utils/regions';
 
-const STALE_MESSAGE = 'La ronda cambió mientras la editabas: recargá la ronda para ver la última versión y volvé a aplicar tus cambios.';
+const STALE_MESSAGE = 'La ronda cambió mientras la editabas: recarga la ronda para ver la última versión y vuelve a aplicar tus cambios.';
 const PREVIEW_CHANGED =
   'No se guardó nada: mientras revisabas se guardó otra pelea y los mensajes ya no eran los que viste. Aquí están los nuevos; revísalos y vuelve a confirmar.';
 const VOIDED_MESSAGE = 'La ronda ya está anulada.';
@@ -157,11 +157,14 @@ function EditorWorkspace({ round, onReload }) {
     setUpdating(true);
     setSaveError(null);
     try {
-      setPreview({ request, data: await previewRoundEdit(round.id, request) });
-      setSaveError(notice);
+      const data = await previewRoundEdit(round.id, request);
+      setPreview({ request, data });
+      // Si lo que cambió es esta misma ronda, volver a confirmar no serviría: hay que recargarla
+      setSaveError(data.revision !== null && data.revision !== round.revision ? { kind: 'stale', message: STALE_MESSAGE } : notice);
     } catch (error) {
       if (notice) setPreview(null); // los textos que se ven ya no valen
-      setSaveError(describeSaveError(error));
+      const problem = describeSaveError(error);
+      setSaveError(notice ? { ...problem, message: `No se guardó nada, y no se pudieron traer los mensajes nuevos. ${problem.message}` } : problem);
     } finally {
       setUpdating(false);
     }

@@ -72,5 +72,14 @@ export function beginAttempt(signature, newKey) {
   };
 }
 
+/**
+ * El operador dejó la pelea que se estaba enviando: lo que cargue ahora puede ser otra, aunque sea idéntica. Desde
+ * aquí, si el servidor responde que ya estaba guardada, se pregunta siempre.
+ */
+export function abandonAttempt() {
+  const attempt = read(ATTEMPT);
+  if (attempt) write(ATTEMPT, { ...attempt, unanswered: SEVERAL });
+}
+
 /** true mientras haya un envío sin respuesta: puede haberse guardado o no. */
 export const mayBeSaved = () => read(ATTEMPT) != null;

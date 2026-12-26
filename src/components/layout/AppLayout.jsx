@@ -49,7 +49,7 @@ export default function AppLayout() {
   }, []);
   const notifyLateRound = useCallback(({ saved, message }) => {
     setRoundsVersion((version) => version + 1);
-    setNotice({ open: true, message, severity: saved ? 'success' : 'error' });
+    setNotice({ open: true, message, severity: saved ? 'success' : saved === false ? 'error' : 'warning' });
   }, []);
 
   // Al pasar a escritorio, el Drawer móvil debe cerrarse
@@ -105,7 +105,7 @@ export default function AppLayout() {
           />
           <Snackbar
             open={notice.open}
-            autoHideDuration={notice.severity === 'error' ? null : 5000} // un error queda hasta cerrarlo
+            autoHideDuration={notice.severity === 'success' ? 5000 : null} // un problema queda hasta cerrarlo
             onClose={(_, reason) => reason !== 'clickaway' && setNotice((state) => ({ ...state, open: false }))}
             anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
           >

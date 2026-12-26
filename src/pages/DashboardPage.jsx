@@ -242,7 +242,7 @@ export default function DashboardPage() {
           <HistoryTable
             rounds={history.rounds}
             total={history.total}
-            loading={history.loading}
+            loading={history.loading || searched !== search.trim()} // recién escrito: todavía no se buscó
             error={history.error}
             onRetry={reloadHistory}
             region={region}

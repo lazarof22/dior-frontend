@@ -311,7 +311,7 @@ function editRound(config, id) {
   if (!Number.isInteger(body.expectedRevision)) throw validationError('expectedRevision es obligatorio (entero).');
   const reason = readReason(body.reason);
   if (body.expectedRevision !== round.revision) {
-    throw new ApiError(409, 'REVISION_MISMATCH', 'La ronda cambió mientras la editabas: recargá');
+    throw new ApiError(409, 'REVISION_MISMATCH', 'La ronda cambió mientras la editabas: recarga la ronda');
   }
 
   const settled = settlePending(round);
