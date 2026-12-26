@@ -18,7 +18,8 @@ import { round2, toNumber } from '@/utils/format';
  *
  * Moneda: cada monto viaja con la moneda en que se escribió (`amountCurrency`). En una ronda en CUP con
  * algún monto en dólares hace falta `exchangeRate` (CUP por 1 USD) y el backend convierte; el frontend no
- * multiplica nada. Con USD, o con todos los montos en pesos, no se envía `exchangeRate`.
+ * multiplica nada. Con USD, o con todos los montos en pesos, no se envía `exchangeRate`, salvo que a alguien se
+ * le escriba en otra moneda que la de la ronda (`messageCurrency`): ese texto se convierte con el cambio.
  */
 
 /** Clave de idempotencia (UUID v4). `crypto.randomUUID` solo existe en contextos seguros (https/localhost). */
@@ -35,7 +36,7 @@ export function newIdempotencyKey() {
 
 /**
  * Cuerpo común de `preview`, de `edit/preview` y de `PUT`, y base de `distribute`.
- * `request` = { region, winner, currency, exchangeRate, fightNumber, bettors: [{ bettorId, name, phone, side, amount, currency }] }.
+ * `request` = { region, winner, currency, exchangeRate, fightNumber, bettors: [{ bettorId, name, phone, side, amount, currency, messageCurrency }] }.
  * `bettorId` es el apostador de la agenda (el backend toma de ahí nombre y teléfono) y falta en las rondas
  * anteriores a ella; sin `fightNumber` el backend usa el siguiente del día. El resto,
  * con `amount` tal como lo escribió el operador, `currency` la moneda de ese monto (USD si falta) y
@@ -45,7 +46,9 @@ function toRoundBody({ region, winner, bettors, currency, exchangeRate, fightNum
   const code = toCurrency(currency);
   const body = { region: upper(region), currency: code };
 
-  if (code === 'CUP' && (bettors ?? []).some((bettor) => toCurrency(bettor?.currency) === 'USD')) {
+  const toldInOther = (bettor) => Boolean(bettor?.messageCurrency) && bettor.messageCurrency !== code;
+  const converts = (bettor) => toldInOther(bettor) || (code === 'CUP' && toCurrency(bettor?.currency) === 'USD');
+  if ((bettors ?? []).some(converts)) {
     const rate = Number(exchangeRate);
     if (!(rate > 0)) throw new Error('Falta el tipo de cambio (CUP por 1 USD).');
     body.exchangeRate = rate;
@@ -60,6 +63,7 @@ function toRoundBody({ region, winner, bettors, currency, exchangeRate, fightNum
     selectedColor: upper(bettor?.side),
     amountBet: round2(toNumber(bettor?.amount)),
     amountCurrency: toCurrency(bettor?.currency),
+    ...(toldInOther(bettor) ? { messageCurrency: bettor.messageCurrency } : {}),
   }));
   return body;
 }
@@ -129,7 +133,7 @@ export async function parseBetList(text) {
 
 /**
  * POST /api/rounds/distribute  (multipart/form-data)
- * Campos: photo (JPG/PNG/WEBP ≤ 10 MB), region, currency, exchangeRate (solo CUP con montos en USD, texto), winnerColor,
+ * Campos: photo (JPG/PNG/WEBP ≤ 10 MB), region, currency, exchangeRate (texto, solo si hay algo que convertir), winnerColor,
  * fightNumber (opcional),
  * entries (JSON en texto). La cabecera `Idempotency-Key` es obligatoria: el que llama genera UNA clave
  * por intento de distribución y la reutiliza si reintenta lo mismo (así el backend no duplica la ronda).

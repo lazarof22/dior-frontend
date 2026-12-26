@@ -51,7 +51,8 @@ Depurar en Chrome desde VS Code: con `npm run dev` en marcha, pulsa **F5** (conf
   dos con el mismo nombre ni con el mismo teléfono. Cada fila dice cómo va hoy y en la semana. En **Ver historial**, o tocando su nombre en una pelea, se abre su **historial**: saldo de hoy, de la semana (desde el
   lunes) y total, con USD y CUP por separado, y sus peleas.
 - **Nueva pelea** → **pegar la lista de WhatsApp** (o cargar las filas a mano) → revisar → ganador → **Realizar Cálculos** →
-  resultados y **texto exacto de cada mensaje** → **Subir foto de la apuesta** → **Distribuir**.
+  resultados y **texto exacto de cada mensaje** → **foto de la pelea** (una, o dos que se mandan unidas en una sola imagen) → **Distribuir**.
+  Cada persona recibe un solo mensaje por pelea. Si alguien apostó en dólares, pregunta en qué moneda va su mensaje.
   - La lista no dice la moneda: hay que elegirla antes de leer. El ganador se propone por la columna de «Ganó».
   - Un nombre que no está en la agenda se resuelve ahí mismo (elegir un parecido o agregarlo) y vale para todas sus filas.
   - Una línea que no se entiende nunca se descarta sola: hay que cargarla a mano o descartarla para poder calcular.
@@ -189,7 +190,7 @@ dior-frontend/
     ├── components/
     │   ├── layout/           # AppLayout · Sidebar · TopbarDIOR · ProtectedRoute
     │   ├── dashboard/        # EventHeroCard · BetSummaryCard · TotalAssetCard · AssetDonut
-    │   ├── rounds/           # CreateRoundPanel · CreateRoundDialog · RoundForm · PasteListBox · ResultsPreview · WhatsAppPreview · PhotoDropzone · HistoryTable
+    │   ├── rounds/           # CreateRoundPanel · CreateRoundDialog · RoundForm · PasteListBox · ResultsPreview · WhatsAppPreview · PhotoPair · PhotoDropzone · MessageCurrency · HistoryTable
     │   ├── bettors/          # BettorDialog · BettorField
     │   └── common/           # DiorLogo · GlassCard · SideSelector
     ├── hooks/                # useAgenda · useRegion · useCountdown · useCountUp

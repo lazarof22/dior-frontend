@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import FormHelperText from '@mui/material/FormHelperText';
@@ -9,29 +9,19 @@ import { alpha } from '@mui/material/styles';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import CloudUploadRounded from '@mui/icons-material/CloudUploadRounded';
 import { MAX_PHOTO_MB, PHOTO_TYPES } from '@/config/app';
+import useObjectUrl from '@/hooks/useObjectUrl';
 import { colors } from '@/theme/palette';
 import { formatFileSize } from '@/utils/format';
 
 /**
- * Selector de archivo con arrastrar y soltar: "Subir foto de la apuesta" (Readme §3.5).
+ * Selector de una de las fotos de la pelea, con arrastrar y soltar (Readme §3.5). `place` es «arriba» o «abajo».
  * `file` / `onChange(file | null)` controlan el estado desde el padre.
  */
-export default function PhotoDropzone({ file, onChange, required = false, disabled = false }) {
+export default function PhotoDropzone({ place, file, onChange, disabled = false }) {
   const inputRef = useRef(null);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState(null);
-  const [preview, setPreview] = useState(null);
-
-  // URL de vista previa (se libera al cambiar o desmontar)
-  useEffect(() => {
-    if (!file) {
-      setPreview(null);
-      return undefined;
-    }
-    const url = URL.createObjectURL(file);
-    setPreview(url);
-    return () => URL.revokeObjectURL(url);
-  }, [file]);
+  const preview = useObjectUrl(file);
 
   const accept = (candidate) => {
     if (!candidate) return;
@@ -56,6 +46,7 @@ export default function PhotoDropzone({ file, onChange, required = false, disabl
         type="file"
         accept={PHOTO_TYPES.join(',')}
         hidden
+        aria-label={`Archivo de la foto de ${place}`}
         onChange={(e) => {
           accept(e.target.files?.[0]);
           e.target.value = ''; // permite volver a elegir el mismo archivo
@@ -65,7 +56,7 @@ export default function PhotoDropzone({ file, onChange, required = false, disabl
       {file ? (
         <Stack
           direction="row"
-          spacing={2}
+          spacing={1.5}
           sx={{
             alignItems: 'center',
             p: 1.5,
@@ -77,21 +68,21 @@ export default function PhotoDropzone({ file, onChange, required = false, disabl
           <Box
             component="img"
             src={preview ?? undefined}
-            alt="Vista previa de la foto de la apuesta"
+            alt={`Foto de ${place}`}
             sx={{ width: 72, height: 72, flexShrink: 0, borderRadius: '14px', objectFit: 'cover', backgroundColor: colors.surfaceRaised }}
           />
           <Box sx={{ flex: 1, minWidth: 0 }}>
             <Typography noWrap sx={{ fontWeight: 700 }}>
-              {file.name}
+              Foto de {place}
             </Typography>
-            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-              {formatFileSize(file.size)} · lista para enviar
+            <Typography variant="caption" noWrap sx={{ display: 'block', color: 'text.secondary' }}>
+              {file.name} · {formatFileSize(file.size)}
             </Typography>
+            <Button size="small" variant="text" onClick={openPicker} disabled={disabled} aria-label={`Cambiar la foto de ${place}`} sx={{ mt: 0.5, ml: -0.75, px: 0.75, py: 0.25, minWidth: 0 }}>
+              Cambiar
+            </Button>
           </Box>
-          <Button size="small" variant="text" onClick={openPicker} disabled={disabled}>
-            Cambiar
-          </Button>
-          <IconButton aria-label="Quitar foto" onClick={() => onChange(null)} disabled={disabled}>
+          <IconButton aria-label={`Quitar foto de ${place}`} onClick={() => onChange(null)} disabled={disabled}>
             <CloseRounded />
           </IconButton>
         </Stack>
@@ -99,7 +90,7 @@ export default function PhotoDropzone({ file, onChange, required = false, disabl
         <Box
           role="button"
           tabIndex={disabled ? -1 : 0}
-          aria-label="Subir foto de la apuesta"
+          aria-label={`Subir foto de ${place}`}
           aria-disabled={disabled}
           onClick={openPicker}
           onKeyDown={(e) => {
@@ -140,10 +131,10 @@ export default function PhotoDropzone({ file, onChange, required = false, disabl
         >
           <CloudUploadRounded sx={{ fontSize: 36, color: colors.mint }} />
           <Typography sx={{ fontWeight: 700 }}>
-            Subir foto de la apuesta{required ? ' *' : ''}
+            Foto de {place}
           </Typography>
           <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-            Arrastra la imagen aquí o haz clic para seleccionarla · JPG, PNG o WEBP (máx. {MAX_PHOTO_MB} MB)
+            Arrastra la imagen o haz clic · JPG, PNG o WEBP (máx. {MAX_PHOTO_MB} MB)
           </Typography>
         </Box>
       )}

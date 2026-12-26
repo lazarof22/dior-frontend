@@ -35,6 +35,7 @@ export function normalizeEntry(entry, index = 0) {
     side: upper(entry?.selectedColor),
     rawAmount: entry?.rawAmount != null ? money(entry.rawAmount) : amount,
     rawCurrency: toCurrency(entry?.amountCurrency), // moneda en la que se escribió `rawAmount`
+    messageCurrency: entry?.messageCurrency ? toCurrency(entry.messageCurrency) : null, // null = la de la ronda
     amount,
     won,
     status: won ? 'WON' : 'LOST',
@@ -67,7 +68,7 @@ export function normalizeSettlement(data, fallback = {}) {
   return {
     region: data?.region ?? fallback.region ?? null,
     currency,
-    exchangeRate: currency === 'CUP' ? rateOrNull(data?.exchangeRate ?? fallback.exchangeRate) : null,
+    exchangeRate: rateOrNull(data?.exchangeRate ?? fallback.exchangeRate), // en USD solo si algún mensaje va en pesos
     winner: upper(data?.winnerColor ?? fallback.winner),
     operations,
     totalBet: money(data?.totalMoved),

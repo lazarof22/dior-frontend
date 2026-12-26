@@ -89,7 +89,7 @@ export function ChatBackdrop({ children, sx }) {
 
 /**
  * Vista previa de los mensajes REALES que enviará el backend, con el texto que él mismo arma: una burbuja por
- * mensaje (quien apostó a los dos colores recibe uno solo) y el contador de cuántos se mandarán.
+ * mensaje (cada persona recibe uno solo, con el total de sus apuestas) y el contador de cuántos se mandarán.
  */
 export default function WhatsAppPreview({ messages, settlement }) {
   const counts = useMemo(() => countByType(messages), [messages]);
@@ -127,7 +127,7 @@ export default function WhatsAppPreview({ messages, settlement }) {
           <Typography variant="caption" role="status" data-testid="whatsapp-count" sx={{ color: 'text.secondary' }}>
             {messages.length === 0
               ? 'No se enviará ningún mensaje.'
-              : `Se enviarán ${messages.length} ${messages.length === 1 ? 'mensaje' : 'mensajes'} · uno por cada apuesta; quien apostó a los dos colores recibe uno solo.`}
+              : `Se enviarán ${messages.length} ${messages.length === 1 ? 'mensaje' : 'mensajes'} · uno por persona, con el total de sus apuestas.`}
           </Typography>
         </Box>
       </Stack>

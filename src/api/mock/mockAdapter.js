@@ -311,7 +311,7 @@ function editRound(config, id) {
     lastEditReason: reason,
   });
 
-  // Mensajes de corrección encolados: uno por apuesta de cada teléfono afectado
+  // Mensajes de corrección encolados: uno por cada persona afectada
   const queued = buildMessages(normalizeRound(updated)).filter((message) => resendKeys.has(phoneKey(message.ops[0]))).length;
   return [200, { round: presentRound(updated), bank: summarizeBank(), queued, messages: diff }];
 }
@@ -325,6 +325,9 @@ function activeRound(id) {
   if (round.voidedAt) throw roundVoided();
   return settlePending(round);
 }
+
+/** Las apuestas de un apostador de la agenda en una pelea salen en un solo mensaje. */
+const sharesMessage = (a, b) => Boolean(a.bettorId) && a.bettorId === b.bettorId;
 
 const queuedNow = () => ({ whatsappStatus: 'PENDING', whatsappError: null, queuedAt: new Date().toISOString() });
 
@@ -346,7 +349,7 @@ function resend(config, id) {
             ? 'already_sent'
             : null;
     if (reason) skipped.push({ entryId, reason });
-    else requeued.add(entryId);
+    else round.entries.filter((item) => item === entry || sharesMessage(item, entry)).forEach((item) => requeued.add(item.id));
   });
 
   saveRound({ ...round, entries: round.entries.map((entry) => (requeued.has(entry.id) ? { ...entry, ...queuedNow() } : entry)) });
@@ -359,16 +362,17 @@ function fixPhone(config, id, entryId) {
   const round = activeRound(id);
   const target = round.entries.find((entry) => entry.id === entryId);
   if (!target) throw new ApiError(404, 'NOT_FOUND', 'La jugada no pertenece a esa ronda');
-  if (target.whatsappStatus === 'SENT') throw new ApiError(409, 'ALREADY_SENT', 'La jugada ya se envió: el teléfono no se puede corregir');
+  const moves = (entry) => entry === target || sharesMessage(entry, target);
+  if (round.entries.some((entry) => moves(entry) && entry.whatsappStatus === 'SENT')) throw new ApiError(409, 'ALREADY_SENT', 'La jugada ya se envió: el teléfono no se puede corregir');
 
   // Se vuelve a liquidar con el número nuevo: puede cambiar quién "se vira" y si el teléfono sirve
-  const { entries } = settle({ ...round, entries: round.entries.map((entry) => ({ ...entry, amountBet: entry.rawAmount, phone: entry === target ? phone : entry.phone })) });
+  const { entries } = settle({ ...round, entries: round.entries.map((entry) => ({ ...entry, amountBet: entry.rawAmount, phone: moves(entry) ? phone : entry.phone })) });
   const updated = saveRound({
     ...round,
     revision: round.revision + (phone === target.phone ? 0 : 1),
     entries: round.entries.map((entry, index) => {
       const next = { ...entry, ...entries[index] };
-      if (entry !== target) return next;
+      if (!moves(entry)) return next;
       return next.sendable ? { ...next, ...queuedNow() } : { ...next, whatsappStatus: 'FAILED', whatsappError: 'invalid_phone' };
     }),
   });

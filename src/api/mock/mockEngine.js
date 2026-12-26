@@ -45,11 +45,13 @@ export function validateRoundBody(body) {
 
   const hasRate = body?.exchangeRate !== undefined && body.exchangeRate !== null && body.exchangeRate !== '';
   const amountCurrencyOf = (entry) => (entry?.amountCurrency == null ? DEFAULT_CURRENCY : upper(entry.amountCurrency));
-  // El cambio solo sobra cuando todos los montos se escribieron en pesos
+  const messageCurrencyOf = (entry) => (entry?.messageCurrency == null || upper(entry.messageCurrency) === currency ? null : upper(entry.messageCurrency));
+  const tellsInOther = Array.isArray(body?.entries) && body.entries.some((entry) => messageCurrencyOf(entry));
+  // El cambio solo sobra cuando todos los montos se escribieron en pesos y a nadie se le escribe en otra moneda
   const allInCup = Array.isArray(body?.entries) && body.entries.length > 0 && body.entries.every((entry) => amountCurrencyOf(entry) === 'CUP');
   let exchangeRate = null;
-  if (currency === 'CUP' && (hasRate || !allInCup)) {
-    if (!hasRate) throw validationError('exchangeRate es obligatorio para currency CUP');
+  if (tellsInOther || (currency === 'CUP' && (hasRate || !allInCup))) {
+    if (!hasRate) throw validationError('exchangeRate es obligatorio para convertir');
     exchangeRate = Number(body.exchangeRate);
     if (!Number.isFinite(exchangeRate)) throw validationError('exchangeRate debe ser un número.');
     if (!(exchangeRate > 0)) throw validationError('exchangeRate debe ser mayor que 0.');
@@ -77,6 +79,9 @@ export function validateRoundBody(body) {
     const amountCurrency = amountCurrencyOf(entry);
     if (!CURRENCIES.includes(amountCurrency)) throw validationError(`${at}.amountCurrency inválida: ${entry.amountCurrency} (esperado CUP o USD)`);
     if (amountCurrency === 'CUP' && currency !== 'CUP') throw validationError(`${at}.amountCurrency CUP solo se permite con currency CUP`);
+    const messageCurrency = messageCurrencyOf(entry);
+    if (messageCurrency && !CURRENCIES.includes(messageCurrency)) throw validationError(`${at}.messageCurrency inválida: ${entry.messageCurrency} (esperado CUP o USD)`);
+    if (messageCurrency && !entry.bettorId) throw validationError(`${at}.messageCurrency solo se permite para un apostador de la agenda`);
     const amount = Number(entry?.amountBet);
     if (!Number.isFinite(amount) || !(amount > 0) || !decimalsOk(amount, 2)) {
       throw validationError(`${at}.amountBet debe ser un número mayor que 0 con hasta 2 decimales.`);
@@ -95,6 +100,7 @@ export function validateRoundBody(body) {
       selectedColor: upper(entry.selectedColor),
       amountBet: Number(entry.amountBet),
       amountCurrency: amountCurrencyOf(entry),
+      messageCurrency: messageCurrencyOf(entry),
     })),
   };
 }
@@ -173,6 +179,7 @@ export function settle({ region, currency, exchangeRate, winnerColor, entries })
       selectedColor: entry.selectedColor,
       rawAmount: typedCents / 100,
       amountCurrency: entry.amountCurrency ?? DEFAULT_CURRENCY,
+      messageCurrency: entry.messageCurrency ?? null,
       amountBet: cents / 100,
       status: won ? 'WON' : 'LOST',
       netProfit: net / 100,
@@ -194,7 +201,7 @@ export function settle({ region, currency, exchangeRate, winnerColor, entries })
     netMargin: (totalMoved - totalPaid) / 100,
     solvencyWarning: totalPaid > totalMoved,
   };
-  if (currency === 'CUP' && exchangeRate != null) settlement.exchangeRate = exchangeRate;
+  if (exchangeRate != null) settlement.exchangeRate = exchangeRate;
   return settlement;
 }
 
@@ -273,5 +280,5 @@ export function diffMessages(before, after) {
   return { resend, unchanged, removed };
 }
 
-/** Cuántos mensajes de WhatsApp genera una ronda (uno por apuesta; quien se viró recibe uno solo). */
+/** Cuántos mensajes de WhatsApp genera una ronda (uno por persona; sin agenda, uno por apuesta). */
 export const countMessages = (round) => buildMessages(normalizeRound(round)).length;

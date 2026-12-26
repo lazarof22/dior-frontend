@@ -13,9 +13,11 @@ import useMediaQuery from '@mui/material/useMediaQuery';
 import { useTheme } from '@mui/material/styles';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import CreateRoundPanel from './CreateRoundPanel';
+import { MessageCurrencyDialog, MessageCurrencyPicker } from './MessageCurrency';
 import ResultsPreview from './ResultsPreview';
-import { distributeRound, newIdempotencyKey } from '@/api/rounds.api';
+import { distributeRound, newIdempotencyKey, previewRound } from '@/api/rounds.api';
 import { getErrorMessage, getErrorStatus, hasNoResponse } from '@/api/axiosClient';
+import useMessageCurrency from '@/hooks/useMessageCurrency';
 
 const NO_RESPONSE =
   'No se recibió respuesta del servidor. Revisa tu conexión y que el backend esté encendido. Si la ronda ya se había creado, no pasa nada: ' +
@@ -34,7 +36,9 @@ export default function CreateRoundDialog({ open, onClose, region, onDistributed
 
   const [result, setResult] = useState(null); // { calculation, fightNumber, messages, request }
   const [distributing, setDistributing] = useState(false);
+  const [updating, setUpdating] = useState(false); // rehaciendo los textos con otra moneda
   const [error, setError] = useState(null);
+  const messageCurrency = useMessageCurrency();
   const resultsRef = useRef(null);
   // Intento de distribución en curso: { signature, key }. Cada intento lleva su propia Idempotency-Key y
   // un reintento IDÉNTICO (mismos datos y misma foto) reutiliza la misma, para que el backend nunca cree
@@ -51,6 +55,21 @@ export default function CreateRoundDialog({ open, onClose, region, onDistributed
     if (result) showResults(); // recalcular sin cambios: la lista ya está desplegada
     setResult(next);
     setError(null);
+  };
+
+  /** Vuelve a pedir los textos con lo elegido; null = se canceló. */
+  const refreshMessages = async (pending) => {
+    const request = await pending;
+    if (!request) return;
+    setUpdating(true);
+    setError(null);
+    try {
+      setResult({ ...(await previewRound(request)), request });
+    } catch (e) {
+      setError(getErrorMessage(e, 'No se pudieron actualizar los mensajes. Inténtalo de nuevo.'));
+    } finally {
+      setUpdating(false);
+    }
   };
 
   const handleDistribute = async (photo) => {
@@ -84,6 +103,7 @@ export default function CreateRoundDialog({ open, onClose, region, onDistributed
     setResult(null);
     setError(null);
     setDistributing(false);
+    messageCurrency.reset();
   };
 
   return (
@@ -123,7 +143,8 @@ export default function CreateRoundDialog({ open, onClose, region, onDistributed
       <DialogContent sx={{ pt: 2 }}>
         <CreateRoundPanel
           region={region}
-          disabled={distributing}
+          disabled={distributing || updating}
+          prepare={messageCurrency.prepare}
           onCalculated={handleCalculated}
           onChange={() => result && setResult(null)} // si editan el formulario, el cálculo anterior queda obsoleto
         />
@@ -139,12 +160,22 @@ export default function CreateRoundDialog({ open, onClose, region, onDistributed
                 region={region}
                 distributing={distributing}
                 error={error}
+                updating={updating}
+                messageCurrency={
+                  <MessageCurrencyPicker
+                    request={result.request}
+                    disabled={distributing || updating}
+                    onChoose={(person, currency) => refreshMessages(messageCurrency.choose(result.request, person, currency))}
+                    onEditRate={() => refreshMessages(messageCurrency.editRate(result.request))}
+                  />
+                }
                 onDistribute={handleDistribute}
               />
             )}
           </Box>
         </Collapse>
       </DialogContent>
+      <MessageCurrencyDialog question={messageCurrency.question} />
     </Dialog>
   );
 }

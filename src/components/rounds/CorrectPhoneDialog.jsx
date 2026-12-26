@@ -85,7 +85,7 @@ function PhoneForm({ round, entry, onClose, onFixed }) {
           )}
           {others > 0 && (
             <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-              Este número figura en {plural(others, 'jugada más', 'jugadas más')} de la ronda: aquí se corrige solo esta.
+              Este número figura en {plural(others, 'jugada más', 'jugadas más')} de la ronda: {entry.bettorId ? 'se corrigen todas, porque comparten el mensaje.' : 'aquí se corrige solo esta.'}
             </Typography>
           )}
           {notice && <Alert severity={notice.severity}>{notice.message}</Alert>}

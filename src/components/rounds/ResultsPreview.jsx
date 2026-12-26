@@ -5,7 +5,7 @@ import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
 import SendRounded from '@mui/icons-material/SendRounded';
-import PhotoDropzone from './PhotoDropzone';
+import PhotoPair from './PhotoPair';
 import SettlementView, { pct } from './SettlementView';
 import WhatsAppPreview from './WhatsAppPreview';
 import { BANK_RATE, PHOTO_REQUIRED } from '@/config/app';
@@ -13,12 +13,13 @@ import { BANK_RATE, PHOTO_REQUIRED } from '@/config/app';
 /**
  * Previsualización y distribución masiva (Readme §3.5): la liquidación que devolvió `preview`
  * (monto escrito vs monto real, badges GANÓ / PERDIÓ, Ganancia del Banco), los mensajes REALES de
- * WhatsApp, el selector de foto y el botón primario "Distribuir" (POST /api/rounds/distribute).
+ * WhatsApp, el selector de fotos y el botón primario "Distribuir" (POST /api/rounds/distribute).
+ * `messageCurrency` es el selector de moneda de los mensajes; `updating` = se están rehaciendo los textos.
  */
-export default function ResultsPreview({ calculation, fightNumber, messages, region, onDistribute, distributing = false, error = null }) {
+export default function ResultsPreview({ calculation, fightNumber, messages, region, messageCurrency, updating = false, onDistribute, distributing = false, error = null }) {
   const [photo, setPhoto] = useState(null);
   const messageCount = messages.length;
-  const canDistribute = !distributing && (!PHOTO_REQUIRED || Boolean(photo));
+  const canDistribute = !distributing && !updating && (!PHOTO_REQUIRED || Boolean(photo));
 
   return (
     <Box
@@ -36,12 +37,14 @@ export default function ResultsPreview({ calculation, fightNumber, messages, reg
         subtitle="Revisa los resultados antes de enviar los mensajes por WhatsApp."
       />
 
+      {messageCurrency}
+
       {/* Los mensajes reales que se enviarán, uno por burbuja */}
       <WhatsAppPreview messages={messages} settlement={calculation} />
 
       {/* Foto + distribuir */}
       <Box sx={{ mt: 3 }}>
-        <PhotoDropzone file={photo} onChange={setPhoto} required={PHOTO_REQUIRED} disabled={distributing} />
+        <PhotoPair onChange={setPhoto} required={PHOTO_REQUIRED} disabled={distributing} />
       </Box>
 
       {error && (

@@ -15,17 +15,20 @@ import RefreshRounded from '@mui/icons-material/RefreshRounded';
 import VisibilityRounded from '@mui/icons-material/VisibilityRounded';
 import GlassCard from '@/components/common/GlassCard';
 import EditPreviewPanel from '@/components/rounds/EditPreviewPanel';
+import { MessageCurrencyDialog, MessageCurrencyPicker } from '@/components/rounds/MessageCurrency';
 import RoundForm from '@/components/rounds/RoundForm';
 import { currencyLabel } from '@/components/rounds/SettlementView';
 import { findRound, previewRoundEdit, updateRound } from '@/api/rounds.api';
 import { getErrorCode, getErrorMessage, getErrorStatus } from '@/api/axiosClient';
 import { useBank } from '@/context/BankContext';
 import useAgenda from '@/hooks/useAgenda';
+import useMessageCurrency from '@/hooks/useMessageCurrency';
 import { useNotifications } from '@/context/NotificationsContext';
 import { clearStashedRound, readStashedRound, stashRound } from '@/utils/editRoundStore';
 import { DEFAULT_CURRENCY } from '@/config/app';
 import { amountText } from '@/utils/exchange';
 import { formatDateTime, plural, shortId } from '@/utils/format';
+import { choicesOf } from '@/utils/messageCurrency';
 import { DEFAULT_REGION, REGIONS } from '@/utils/regions';
 
 const STALE_MESSAGE = 'La ronda cambió mientras la editabas: recargá la ronda para ver la última versión y volvé a aplicar tus cambios.';
@@ -128,17 +131,36 @@ function EditorWorkspace({ round, onReload }) {
   const [saveError, setSaveError] = useState(null); // { kind, message }
   const [reloading, setReloading] = useState(false);
   const previewRef = useRef(null);
+  const [updating, setUpdating] = useState(false);
+  const messageCurrency = useMessageCurrency(choicesOf(round));
   const [initial] = useState(() => toInitial(round)); // el editor solo la lee al montarse
   // Las rondas anteriores a la agenda no admiten apostadores asociados: se editan escribiendo nombre y teléfono
   const agenda = useAgenda(Boolean(round.fightDate));
 
   const step = preview ? 1 : 0;
 
-  const handlePreview = async (request) => {
+  const handlePreview = async (typed) => {
     setSaveError(null);
+    const request = await messageCurrency.prepare(typed);
+    if (!request) return;
     const data = await previewRoundEdit(round.id, request);
     setPreview({ request, data });
     setTimeout(() => previewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
+  };
+
+  /** Rehace la vista previa con otra moneda de mensaje; null = se canceló. */
+  const refreshPreview = async (pending) => {
+    const request = await pending;
+    if (!request) return;
+    setUpdating(true);
+    setSaveError(null);
+    try {
+      setPreview({ request, data: await previewRoundEdit(round.id, request) });
+    } catch (error) {
+      setSaveError(describeSaveError(error));
+    } finally {
+      setUpdating(false);
+    }
   };
 
   const handleConfirm = async ({ reason }) => {
@@ -247,6 +269,15 @@ function EditorWorkspace({ round, onReload }) {
             preview={preview.data}
             region={region}
             confirming={confirming}
+            updating={updating}
+            messageCurrency={
+              <MessageCurrencyPicker
+                request={preview.request}
+                disabled={confirming || updating}
+                onChoose={(person, currency) => refreshPreview(messageCurrency.choose(preview.request, person, currency))}
+                onEditRate={() => refreshPreview(messageCurrency.editRate(preview.request))}
+              />
+            }
             alert={alertNode}
             onBack={() => {
               setPreview(null);
@@ -256,6 +287,7 @@ function EditorWorkspace({ round, onReload }) {
           />
         </GlassCard>
       )}
+      <MessageCurrencyDialog question={messageCurrency.question} />
     </Stack>
   );
 }

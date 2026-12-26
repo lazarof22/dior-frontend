@@ -214,11 +214,18 @@ function MessagesImpact({ messages, previews }) {
  * antes → después por moneda, a quién se reenvía WhatsApp y por qué, cuántos teléfonos quedan igual y
  * quién sale de la ronda. "Confirmar edición" solo se habilita al marcar la casilla; el motivo es opcional.
  *
+ * `messageCurrency` es el selector de moneda de los mensajes; `updating` = se está rehaciendo la vista previa.
  * `alert` es el aviso del intento de guardado (revisión vencida, ronda anulada, error del servidor).
  */
-export default function EditPreviewPanel({ preview, region, confirming, alert, onBack, onConfirm }) {
+export default function EditPreviewPanel({ preview, region, messageCurrency, updating = false, confirming, alert, onBack, onConfirm }) {
   const [confirmed, setConfirmed] = useState(false);
   const [reason, setReason] = useState('');
+  // Lo confirmado vale para lo que se vio: si la vista previa cambia, hay que volver a marcarlo
+  const [seen, setSeen] = useState(preview);
+  if (seen !== preview) {
+    setSeen(preview);
+    setConfirmed(false);
+  }
   const { settlement, bank, messages, previews } = preview;
 
   return (
@@ -232,6 +239,7 @@ export default function EditPreviewPanel({ preview, region, confirming, alert, o
       />
 
       <BankImpact bank={bank} />
+      {messageCurrency}
       <MessagesImpact messages={messages} previews={previews} />
 
       {/* Confirmación */}
@@ -245,7 +253,7 @@ export default function EditPreviewPanel({ preview, region, confirming, alert, o
         }}
       >
         <FormControlLabel
-          control={<Checkbox checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} disabled={confirming} />}
+          control={<Checkbox checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} disabled={confirming || updating} />}
           label={
             messages.resend.length > 0
               ? `Revisé los cambios y confirmo la edición: se reenviarán mensajes de corrección a ${plural(messages.resend.length, 'teléfono', 'teléfonos')}.`
@@ -279,10 +287,10 @@ export default function EditPreviewPanel({ preview, region, confirming, alert, o
         {alert && <Box sx={{ mt: 2 }}>{alert}</Box>}
 
         <Stack direction={{ xs: 'column-reverse', sm: 'row' }} spacing={1.5} sx={{ mt: 2.5, justifyContent: 'flex-end' }}>
-          <Button color="inherit" variant="outlined" onClick={onBack} disabled={confirming}>
+          <Button color="inherit" variant="outlined" onClick={onBack} disabled={confirming || updating}>
             Volver a editar
           </Button>
-          <Button variant="contained" color="primary" size="large" disabled={!confirmed} loading={confirming} onClick={() => onConfirm({ reason })} sx={{ height: 44 }}>
+          <Button variant="contained" color="primary" size="large" disabled={!confirmed || updating} loading={confirming} onClick={() => onConfirm({ reason })} sx={{ height: 44 }}>
             Confirmar edición
           </Button>
         </Stack>
