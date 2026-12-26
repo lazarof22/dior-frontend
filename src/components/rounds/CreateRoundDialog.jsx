@@ -38,6 +38,14 @@ function sameFight(round, calculation) {
   return content(round) === content(calculation);
 }
 
+/** Cómo terminó un envío del que ya se había salido. */
+function lateAnswer(round, calculation) {
+  if (round) return { saved: true, message: `La pelea que quedó enviándose${round.fightNumber ? ` (Pelea ${round.fightNumber})` : ''} se guardó.` };
+  const names = [...new Set(calculation.operations.map((op) => op.name))];
+  const shown = names.length > 4 ? `${names.slice(0, 4).join(', ')} y ${names.length - 4} más` : names.join(', ');
+  return { saved: false, message: `La pelea que quedó enviándose no se guardó (${shown}). Cárgala de nuevo.` };
+}
+
 /** El reintento encontró una pelea ya guardada que puede no ser la de la pantalla: decide el operador. */
 function AlreadySaved({ round, onSame, onOther }) {
   const label = round.fightNumber ? `Pelea ${round.fightNumber}` : 'pelea';
@@ -62,10 +70,11 @@ function AlreadySaved({ round, onSame, onOther }) {
  * paso 2 = ResultsPreview (previsualización + mensajes de WhatsApp + foto + Distribuir).
  * Con algo cargado, cerrar pregunta antes de descartarlo.
  *
+ * Si se sale con un envío en camino, `onLateAnswer({ saved, message })` dice después cómo terminó.
  * Al distribuir con éxito llama a `onDistributed({ response, calculation })`;
  * el padre cierra el diálogo y refresca banco e historial.
  */
-export default function CreateRoundDialog({ open, onClose, region, onDistributed }) {
+export default function CreateRoundDialog({ open, onClose, region, onDistributed, onLateAnswer }) {
   const theme = useTheme();
   const fullScreen = useMediaQuery(theme.breakpoints.down('sm'));
 
@@ -145,9 +154,13 @@ export default function CreateRoundDialog({ open, onClose, region, onDistributed
       const response = await distributeRound({ ...result.request, previewToken: result.previewToken, photo, idempotencyKey: attempt.key });
       // Se salió con el envío en camino: no se toca lo que se esté cargando ahora. La clave queda anotada, así que
       // volver a distribuir encuentra esta pelea en vez de repetirla.
-      if (session !== sessionRef.current) return;
+      const same = !response.replayed || sameFight(response.round, result.calculation);
+      if (session !== sessionRef.current) {
+        onLateAnswer?.(lateAnswer(same ? response.round : null, result.calculation));
+        return;
+      }
       // Ya estaba guardada: solo es la de la pantalla si se había mandado esto mismo y el contenido coincide
-      if (response.replayed && !(attempt.repeated && sameFight(response.round, result.calculation))) setAlreadySaved({ response, attempt });
+      if (response.replayed && !(attempt.repeated && same)) setAlreadySaved({ response, attempt });
       else await finish(response, attempt);
     } catch (e) {
       // Un rechazo (4xx) dice que ESTE envío no se guardó. Sin respuesta, con el tiempo agotado (también 408) o un 5xx
@@ -155,8 +168,12 @@ export default function CreateRoundDialog({ open, onClose, region, onDistributed
       const status = getErrorStatus(e);
       const code = getErrorCode(e);
       if (code === 'ROUND_VOIDED') attempt.end();
-      else if (status >= 400 && status < 500 && status !== 408) attempt.rejected();
-      if (session !== sessionRef.current) return;
+      const refused = status >= 400 && status < 500 && status !== 408;
+      if (refused && code !== 'ROUND_VOIDED') attempt.rejected();
+      if (session !== sessionRef.current) {
+        if (refused) onLateAnswer?.(lateAnswer(null, result.calculation));
+        return;
+      }
       const message = getErrorMessage(e, 'No se pudo distribuir la ronda. Inténtalo de nuevo.');
       if (code === 'ROUND_VOIDED') setError(VOIDED_BEFORE);
       else if (code === 'PREVIEW_CHANGED') await refreshMessages(result.request, PREVIEW_CHANGED);

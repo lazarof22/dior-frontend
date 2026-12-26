@@ -68,7 +68,7 @@ const pickPhoto = (name = 'pelea.jpg') =>
 const discard = () => screen.findByRole('dialog', { name: '¿Cerrar y descartar la pelea?' });
 
 /** El diálogo con quien lo abre y lo cierra, como en el dashboard. */
-function Host({ onDistributed }) {
+function Host({ onDistributed, onLateAnswer }) {
   const [open, setOpen] = useState(true);
   return (
     <ThemeProvider theme={diorTheme}>
@@ -83,6 +83,7 @@ function Host({ onDistributed }) {
           setOpen(false);
           onDistributed?.(result);
         }}
+        onLateAnswer={onLateAnswer}
       />
     </ThemeProvider>
   );
@@ -190,10 +191,10 @@ describe('reintentar una distribución sin respuesta', () => {
     reply.promise = new Promise((resolve) => (reply.arrive = (data) => act(async () => resolve(data))));
     return reply;
   };
-  const cutAndLeave = async () => {
+  const cutAndLeave = async (onLateAnswer) => {
     const first = later();
     distribute = [() => first.promise];
-    openDialog();
+    openDialog({ onLateAnswer });
     await calculate();
     const original = lastPreview;
     await distributeNow();
@@ -201,7 +202,7 @@ describe('reintentar una distribución sin respuesta', () => {
     const onDistributed = vi.fn();
     openDialog({ onDistributed });
     await user.click(button('Empezar de cero'));
-    return { onDistributed, arrive: () => first.arrive({ replayed: false, queued: 1, round: { ...savedRound(8), entries: original.entries } }) };
+    return { onDistributed, arrive: (answer) => first.arrive(answer ?? { replayed: false, queued: 1, round: { ...savedRound(8), entries: original.entries } }) };
   };
 
   it('una respuesta que llega tarde no hace pasar por guardada a otra pelea', async () => {
@@ -226,6 +227,18 @@ describe('reintentar una distribución sin respuesta', () => {
     cleanup();
     openDialog();
     expect(amountOf(1).value).toBe('77');
+  });
+
+  it('al salir con un envío en camino se avisa cómo terminó, sobre todo si no se guardó', async () => {
+    const onLateAnswer = vi.fn();
+    await (await cutAndLeave(onLateAnswer)).arrive();
+    expect(onLateAnswer).toHaveBeenLastCalledWith({ saved: true, message: expect.stringMatching(/Pelea 8.*se guardó/) });
+
+    cleanup();
+    sessionStorage.clear();
+    // Otra pelea usó la clave antes: el servidor devuelve esa y esta queda sin guardar
+    await (await cutAndLeave(onLateAnswer)).arrive({ ...replay(), round: { ...savedRound(9), entries: [] } });
+    expect(onLateAnswer).toHaveBeenLastCalledWith({ saved: false, message: expect.stringMatching(/no se guardó.*Koki.*Mario/) });
   });
 
   it('un rechazo suelta la clave: una pestaña duplicada no la comparte', async () => {
@@ -389,6 +402,7 @@ describe('cambio y montos escritos', () => {
   it('«0,500» son cincuenta centavos, y lo que se sugiere escribir vale', () => {
     expect(parseAmount('0,500', 'USD').value).toBe(0.5);
     expect(parseAmount('1,250', 'USD').value).toBe(1250);
+    expect(parseAmount('01,250', 'USD').value).toBe(1250);
     for (const text of ['12.345', '12,345', '5.000']) {
       const suggested = parseAmount(text, 'CUP').error.split('escribe ')[1];
       expect(parseAmount(suggested, 'CUP').value).toBe(Number(text.replace(/\D/g, '')));

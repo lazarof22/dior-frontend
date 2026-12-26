@@ -36,7 +36,7 @@ import { REGION_LIST, REGIONS } from '@/utils/regions';
  * (GET /api/rounds/history) desde donde se edita o se anula cada ronda.
  */
 export default function DashboardPage() {
-  const { search, onSearch, createOpen, openCreate, closeCreate } = useOutletContext();
+  const { search, onSearch, createOpen, openCreate, closeCreate, notifyLateRound, roundsVersion } = useOutletContext();
   const { refresh: refreshBank, moved, loading: bankLoading } = useBank();
   const { push } = useNotifications();
   const navigate = useNavigate();
@@ -59,7 +59,8 @@ export default function DashboardPage() {
   const page = pageState.signature === signature ? pageState.page : 0;
   const setPage = (next) => setPageState({ signature, page: next });
 
-  const [reloadKey, setReloadKey] = useState(0);
+  const [reloads, setReloadKey] = useState(0);
+  const reloadKey = `${reloads}-${roundsVersion}`;
   const [toast, setToast] = useState({ open: false, severity: 'success', message: '' });
   const [voidState, setVoidState] = useState({ open: false, round: null });
   const [phoneState, setPhoneState] = useState({ open: false, round: null, entry: null });
@@ -97,6 +98,11 @@ export default function DashboardPage() {
   }, [location.hash]);
 
   const reloadHistory = () => setReloadKey((key) => key + 1);
+  // Una pelea que se guardó después de salir de su diálogo también cambia el banco
+  useEffect(() => {
+    if (roundsVersion) refreshBank();
+  }, [roundsVersion, refreshBank]);
+
   const refreshAll = () => {
     refreshBank();
     reloadHistory();
@@ -269,6 +275,7 @@ export default function DashboardPage() {
         onClose={closeCreate}
         region={region}
         onDistributed={handleDistributed}
+        onLateAnswer={notifyLateRound}
       />
 
       <VoidRoundDialog

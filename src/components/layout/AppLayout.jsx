@@ -31,7 +31,8 @@ export default function AppLayout() {
   const [regionCode] = useRegion();
   const [bettorState, setBettorState] = useState({ open: false, bettor: null }); // sin `bettor`, uno nuevo
   const [agendaVersion, setAgendaVersion] = useState(0); // sube al guardar: las pantallas de la agenda se recargan
-  const [notice, setNotice] = useState({ open: false, message: '' });
+  const [notice, setNotice] = useState({ open: false, message: '', severity: 'success' });
+  const [roundsVersion, setRoundsVersion] = useState(0); // sube si una pelea se guardó después de salir de su diálogo
 
   // "Nueva pelea" vive en el dashboard: desde otra pantalla (p. ej. Apostadores) se vuelve a él y se abre el diálogo
   const openCreate = useCallback(() => {
@@ -44,7 +45,11 @@ export default function AppLayout() {
   const closeBettor = () => setBettorState((state) => ({ ...state, open: false }));
   const notifyBettor = useCallback((message) => {
     setAgendaVersion((version) => version + 1);
-    setNotice({ open: true, message });
+    setNotice({ open: true, message, severity: 'success' });
+  }, []);
+  const notifyLateRound = useCallback(({ saved, message }) => {
+    setRoundsVersion((version) => version + 1);
+    setNotice({ open: true, message, severity: saved ? 'success' : 'error' });
   }, []);
 
   // Al pasar a escritorio, el Drawer móvil debe cerrarse
@@ -53,8 +58,8 @@ export default function AppLayout() {
   }, [isDesktop]);
 
   const outletContext = useMemo(
-    () => ({ search, onSearch: setSearch, createOpen, openCreate, closeCreate, openBettor, notifyBettor, agendaVersion }),
-    [search, createOpen, openCreate, closeCreate, openBettor, notifyBettor, agendaVersion],
+    () => ({ search, onSearch: setSearch, createOpen, openCreate, closeCreate, openBettor, notifyBettor, agendaVersion, notifyLateRound, roundsVersion }),
+    [search, createOpen, openCreate, closeCreate, openBettor, notifyBettor, agendaVersion, notifyLateRound, roundsVersion],
   );
 
   return (
@@ -100,11 +105,11 @@ export default function AppLayout() {
           />
           <Snackbar
             open={notice.open}
-            autoHideDuration={5000}
+            autoHideDuration={notice.severity === 'error' ? null : 5000} // un error queda hasta cerrarlo
             onClose={(_, reason) => reason !== 'clickaway' && setNotice((state) => ({ ...state, open: false }))}
             anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
           >
-            <Alert severity="success" variant="filled" onClose={() => setNotice((state) => ({ ...state, open: false }))} sx={{ width: '100%', fontWeight: 600 }}>
+            <Alert severity={notice.severity} variant="filled" onClose={() => setNotice((state) => ({ ...state, open: false }))} sx={{ width: '100%', fontWeight: 600 }}>
               {notice.message}
             </Alert>
           </Snackbar>

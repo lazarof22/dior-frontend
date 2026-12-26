@@ -12,7 +12,7 @@ import { AMOUNT_DECIMALS, EXCHANGE_RATE, STORAGE_KEYS } from '@/config/app';
  */
 
 const SIMPLE = /^(\d*)(?:[.,](\d*))?$/; // 1250 · 1250,5 · 1250.5 · ,5
-const US_THOUSANDS = /^[1-9]\d{0,2}(?:,\d{3})+(?:\.(\d*))?$/; // 1,250.50 (solo para montos)
+const US_THOUSANDS = /^(?!0+,)\d{1,3}(?:,\d{3})+(?:\.(\d*))?$/; // 1,250.50 (solo para montos)
 
 /** Parte entera y decimales de un número escrito, sin pasar por coma flotante. */
 function splitNumber(text, { thousands = false } = {}) {
