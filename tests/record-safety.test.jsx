@@ -27,10 +27,11 @@ const pair = (line, up, down) => ({ line, raw: `${up.name} ${up.amount}/${down.a
 
 const noResponse = () => new AxiosError('Network Error', AxiosError.ERR_NETWORK);
 const rejected = (status, code, message) => new AxiosError(message, 'ERR_BAD_REQUEST', {}, {}, { status, data: { error: { code, message } } });
-const savedRound = (fightNumber) => ({ id: `r-${fightNumber}`, fightNumber, region: 'CUBA', currency: 'USD', winnerColor: 'AZUL', totalMoved: 36, entries: [], createdAt: '2026-12-25T12:00:00Z' });
+const savedRound = (fightNumber) => ({ id: `r-${fightNumber}`, fightNumber, region: 'CUBA', currency: lastPreview?.currency ?? 'USD', winnerColor: 'AZUL', totalMoved: 36, entries: lastPreview?.entries ?? [], createdAt: '2026-12-25T12:00:00Z' });
 
 let list;
 let previewReply;
+let lastPreview; // lo último que se calculó: lo que guarda el servidor
 let distribute; // respuestas de distribute, en orden: una función por llamada
 let post;
 let user;
@@ -52,7 +53,8 @@ beforeEach(() => {
   vi.spyOn(axiosClient, 'get').mockResolvedValue({ data: { bettors: [koki, mario] } });
   post = vi.spyOn(axiosClient, 'post').mockImplementation(async (url, body) => {
     if (url.endsWith('/parse-list')) return { data: list };
-    if (url.endsWith('/distribute')) return { data: distribute.shift()() };
+    if (url.endsWith('/distribute')) return { data: await distribute.shift()() };
+    lastPreview = body;
     return { data: await previewReply(body) };
   });
 });
@@ -182,6 +184,111 @@ describe('reintentar una distribución sin respuesta', () => {
     expect(screen.getByTestId('draft-restored').textContent).toMatch(/puede que ya esté guardada/);
   });
 
+  /** Una respuesta que se entrega cuando el test quiere. */
+  const later = () => {
+    const reply = {};
+    reply.promise = new Promise((resolve) => (reply.arrive = (data) => act(async () => resolve(data))));
+    return reply;
+  };
+  const cutAndLeave = async () => {
+    const first = later();
+    distribute = [() => first.promise];
+    openDialog();
+    await calculate();
+    const original = lastPreview;
+    await distributeNow();
+    cleanup(); // Atrás: el diálogo se desmonta con el envío en camino
+    const onDistributed = vi.fn();
+    openDialog({ onDistributed });
+    await user.click(button('Empezar de cero'));
+    return { onDistributed, arrive: () => first.arrive({ replayed: false, queued: 1, round: { ...savedRound(8), entries: original.entries } }) };
+  };
+
+  it('una respuesta que llega tarde no hace pasar por guardada a otra pelea', async () => {
+    const { onDistributed, arrive } = await cutAndLeave();
+    list = { ...list, pairs: [pair(1, side(koki, 50), side(mario, 40))] };
+    await calculate();
+    const second = later();
+    distribute = [() => second.promise];
+    await distributeNow();
+    await arrive();
+    await second.arrive({ ...replay(), round: { ...savedRound(8), entries: [] } });
+    expect(await screen.findByTestId('already-saved')).toBeTruthy();
+    expect(onDistributed).not.toHaveBeenCalled();
+  });
+
+  it('una respuesta que llega tarde no cierra ni borra lo que se está cargando', async () => {
+    const { onDistributed, arrive } = await cutAndLeave();
+    await user.type(amountOf(1), '77');
+    await arrive();
+    expect(onDistributed).not.toHaveBeenCalled();
+    expect(amountOf(1).value).toBe('77');
+    cleanup();
+    openDialog();
+    expect(amountOf(1).value).toBe('77');
+  });
+
+  it('un rechazo suelta la clave: una pestaña duplicada no la comparte', async () => {
+    distribute = [
+      () => {
+        throw rejected(400, 'VALIDATION', 'no');
+      },
+    ];
+    openDialog();
+    await calculate();
+    await distributeNow();
+    await screen.findByTestId('distribute-error');
+    expect(sessionStorage.getItem('dior.distributeAttempt')).toBeNull();
+  });
+
+  it('si el servidor devuelve una pelea distinta de la que se ve, pregunta siempre', async () => {
+    const onDistributed = vi.fn();
+    distribute = [fail, () => ({ ...replay(), round: { ...savedRound(8), entries: [] } })];
+    openDialog({ onDistributed });
+    await calculate();
+    await distributeNow();
+    await screen.findByTestId('distribute-error');
+    await distributeNow();
+    expect(await screen.findByTestId('already-saved')).toBeTruthy();
+    expect(onDistributed).not.toHaveBeenCalled();
+  });
+
+  it('con el almacenamiento lleno conserva igual la clave', async () => {
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('lleno', 'QuotaExceededError');
+    });
+    distribute = [fail, replay];
+    openDialog();
+    await calculate();
+    await distributeNow();
+    await screen.findByTestId('distribute-error');
+    await distributeNow();
+    await closed();
+    full.mockRestore();
+    expect(sent()[1].key).toBe(sent()[0].key);
+  });
+
+  it('un 408 no dice que no se guardó, y un doble clic manda un solo pedido', async () => {
+    distribute = [
+      () => {
+        throw rejected(408, 'TIMEOUT', 'tiempo agotado');
+      },
+      replay,
+    ];
+    openDialog();
+    await calculate();
+    const go = button('Distribuir');
+    act(() => {
+      go.click();
+      go.click();
+    });
+    await screen.findByTestId('distribute-error');
+    expect(sent()).toHaveLength(1);
+    await distributeNow();
+    await closed();
+    expect(sent()[1].key).toBe(sent()[0].key);
+  });
+
   it('un reintento idéntico se acepta sin preguntar', async () => {
     const onDistributed = vi.fn();
     distribute = [fail, replay];
@@ -277,6 +384,15 @@ describe('cambio y montos escritos', () => {
     expect(parseRate(readLastRate()).value).toBe(333.333);
     expect(parseAmount(amountText(1234, 'CUP'), 'CUP').value).toBe(1234);
     expect(parseAmount(amountText(12_345, 'CUP'), 'CUP').value).toBe(12_345);
+  });
+
+  it('«0,500» son cincuenta centavos, y lo que se sugiere escribir vale', () => {
+    expect(parseAmount('0,500', 'USD').value).toBe(0.5);
+    expect(parseAmount('1,250', 'USD').value).toBe(1250);
+    for (const text of ['12.345', '12,345', '5.000']) {
+      const suggested = parseAmount(text, 'CUP').error.split('escribe ')[1];
+      expect(parseAmount(suggested, 'CUP').value).toBe(Number(text.replace(/\D/g, '')));
+    }
   });
 
   it.each(['20/16', '1e5', '2O', '-20', '1234567890123456'])('el monto %s no se convierte en otro', async (text) => {
@@ -395,6 +511,18 @@ describe('no perder lo cargado', () => {
     expect(amountOf(2).value).toBe('17');
     await user.click((await again()).getByRole('button', { name: 'Reemplazar' }));
     await waitFor(() => expect(amountOf(2).value).toBe('16'));
+  });
+});
+
+describe('un borrador viejo', () => {
+  it('muestra el nombre y el teléfono actuales de la agenda', async () => {
+    openDialog();
+    await readList();
+    cleanup();
+    vi.spyOn(axiosClient, 'get').mockResolvedValue({ data: { bettors: [{ ...koki, name: 'Koki Nuevo', phone: '+5353519999' }, mario] } });
+    openDialog();
+    expect(await screen.findByText('+5353519999')).toBeTruthy();
+    expect(row(1).getByRole('combobox', { name: '1. Apostador' }).value).toBe('Koki Nuevo');
   });
 });
 

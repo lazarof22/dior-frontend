@@ -10,10 +10,11 @@ import { STORAGE_KEYS } from '@/config/app';
 const memory = new Map(); // respaldo si el navegador bloquea el almacenamiento
 
 function read(key) {
+  if (memory.has(key)) return memory.get(key); // no se pudo guardar: lo de sessionStorage es viejo
   try {
     return JSON.parse(sessionStorage.getItem(key));
   } catch {
-    return memory.get(key) ?? null;
+    return null;
   }
 }
 
@@ -43,24 +44,33 @@ export const clearDraft = (region) => remove(draftKey(region));
 
 /** Marca de que con la misma clave se mandaron cosas distintas: no se sabe cuál de ellas quedó guardada. */
 const SEVERAL = 'several';
+const ATTEMPT = STORAGE_KEYS.distributeAttempt; // { key, unanswered, last }
 
 /**
  * Empieza (o repite) el intento de distribuir. La clave NO cambia mientras haya un envío sin respuesta, aunque se
  * cambie la foto, un monto o la moneda del mensaje: con una nueva, la pelea podría guardarse dos veces.
- * `signature` identifica lo que se manda. → { key, rejected() }; `rejected` anota que el servidor no guardó ESTE envío.
+ * `signature` identifica lo que se manda.
+ * → { key, repeated, rejected(), end() }
+ *  - `repeated`: con esta clave solo se mandó antes esto mismo; si ya estaba guardada, es lo que se ve.
+ *  - `rejected()`: el servidor no guardó ESTE envío. Sin otro pendiente, la clave se suelta.
+ *  - `end()`: se sabe qué se guardó con esta clave; la próxima pelea lleva otra.
  */
 export function beginAttempt(signature, newKey) {
-  const { key, unanswered = null } = read(STORAGE_KEYS.distributeAttempt) ?? { key: newKey() };
+  const { key, unanswered } = read(ATTEMPT) ?? { key: newKey(), unanswered: null };
+  const last = newKey(); // identifica este envío: el resultado de uno anterior no debe deshacer lo que anotó otro
   // Se anota antes de mandar: si la página se recarga en el medio, tampoco se sabrá si se guardó
-  write(STORAGE_KEYS.distributeAttempt, { key, unanswered: unanswered == null || unanswered === signature ? signature : SEVERAL });
-  return { key, rejected: () => write(STORAGE_KEYS.distributeAttempt, { key, unanswered }) };
+  write(ATTEMPT, { key, unanswered: unanswered == null || unanswered === signature ? signature : SEVERAL, last });
+  return {
+    key,
+    repeated: unanswered === signature,
+    rejected: () => {
+      if (read(ATTEMPT)?.last !== last) return;
+      if (unanswered == null) remove(ATTEMPT);
+      else write(ATTEMPT, { key, unanswered, last });
+    },
+    end: () => read(ATTEMPT)?.key === key && remove(ATTEMPT),
+  };
 }
 
-/** true si todo lo que se mandó con esta clave era idéntico: lo guardado es exactamente lo que se ve. */
-export const sentOnlyThis = () => read(STORAGE_KEYS.distributeAttempt)?.unanswered !== SEVERAL;
-
 /** true mientras haya un envío sin respuesta: puede haberse guardado o no. */
-export const mayBeSaved = () => read(STORAGE_KEYS.distributeAttempt)?.unanswered != null;
-
-/** Se sabe qué pasó con el intento: la próxima pelea lleva otra clave. */
-export const endAttempt = () => remove(STORAGE_KEYS.distributeAttempt);
+export const mayBeSaved = () => read(ATTEMPT) != null;

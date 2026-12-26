@@ -82,6 +82,9 @@ export function validateRoundBody(body) {
     const messageCurrency = messageCurrencyOf(entry);
     if (messageCurrency && !CURRENCIES.includes(messageCurrency)) throw validationError(`${at}.messageCurrency inválida: ${entry.messageCurrency} (esperado CUP o USD)`);
     if (messageCurrency && !entry.bettorId) throw validationError(`${at}.messageCurrency solo se permite para un apostador de la agenda`);
+    if (entry.bettorId && body.entries.some((other) => other?.bettorId === entry.bettorId && messageCurrencyOf(other) !== messageCurrency)) {
+      throw validationError(`${at}.messageCurrency no coincide con la de las otras apuestas de «${entry.bettorName}»`);
+    }
     const amount = Number(entry?.amountBet);
     if (!Number.isFinite(amount) || !(amount > 0) || !decimalsOk(amount, 2)) {
       throw validationError(`${at}.amountBet debe ser un número mayor que 0 con hasta 2 decimales.`);
@@ -162,8 +165,8 @@ export function settle({ region, currency, exchangeRate, winnerColor, entries })
     const typedCents = Math.round(entry.amountBet * 100);
     const cents = currency === 'CUP' && entry.amountCurrency !== 'CUP' ? convertCents(typedCents, exchangeRate) : typedCents;
     const won = entry.selectedColor === winnerColor;
-    const bankCut = won ? Math.floor((cents * BANK_PERCENT + 50) / 100) : 0; // 5 % redondeado al centavo (half up)
-    const net = won ? cents - bankCut : 0;
+    const net = won ? Math.floor((cents * (100 - BANK_PERCENT) + 50) / 100) : 0; // 95 % redondeado al centavo (half up)
+    const bankCut = won ? cents - net : 0; // el banco se queda con el resto, como en el backend
     const payout = won ? cents + net : 0;
     totalMoved += cents;
     totalPaid += payout;

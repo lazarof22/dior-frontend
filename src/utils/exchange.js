@@ -12,7 +12,7 @@ import { AMOUNT_DECIMALS, EXCHANGE_RATE, STORAGE_KEYS } from '@/config/app';
  */
 
 const SIMPLE = /^(\d*)(?:[.,](\d*))?$/; // 1250 · 1250,5 · 1250.5 · ,5
-const US_THOUSANDS = /^\d{1,3}(?:,\d{3})+(?:\.(\d*))?$/; // 1,250.50 (solo para montos)
+const US_THOUSANDS = /^[1-9]\d{0,2}(?:,\d{3})+(?:\.(\d*))?$/; // 1,250.50 (solo para montos)
 
 /** Parte entera y decimales de un número escrito, sin pasar por coma flotante. */
 function splitNumber(text, { thousands = false } = {}) {
@@ -91,7 +91,7 @@ export function parseAmount(text, currency = 'USD') {
   const raw = String(text).trim();
   if (currency === 'CUP' && (DOT_THOUSANDS.test(raw) || US_THOUSANDS.test(raw))) {
     const whole = Number(raw.replace(/[.,]/g, ''));
-    return { ok: false, error: `En CUP son miles: para ${whole.toLocaleString('en-US')} escribe ${whole / 1000}` };
+    return { ok: false, error: `En CUP son miles: para ${whole.toLocaleString('en-US')} escribe ${amountText(whole, currency)}` };
   }
   if (DOT_THOUSANDS.test(raw)) return { ok: false, error: `Para miles escribe ${raw.replace(/\./g, '')}` };
   const parts = splitNumber(raw, { thousands: true });

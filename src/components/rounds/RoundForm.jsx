@@ -76,6 +76,10 @@ const listRow = (pair, side, person, currency) =>
 const isBlank = (row) => !row.name.trim() && !row.amount.trim();
 /** Filas de un borrador: las mismas, con id nuevo para no chocar con las que se agreguen después. */
 const draftRow = (row) => ({ ...row, id: ++rowSeq });
+function withCurrentBettor(row, bettors) {
+  const current = row.bettor && bettors?.find((bettor) => bettor.id === row.bettor.id);
+  return !current || (current.name === row.bettor.name && current.phone === row.bettor.phone) ? row : { ...row, name: current.name, bettor: current };
+}
 const lineOf = (source) => source.slice(0, source.indexOf(':'));
 
 /**
@@ -324,7 +328,7 @@ export default function RoundForm({
   onDraft,
   footerSx,
 }) {
-  const [rows, setRows] = useState(() =>
+  const [storedRows, setRows] = useState(() =>
     draft
       ? draft.rows.map(draftRow)
       : initial?.rows?.length
@@ -354,6 +358,10 @@ export default function RoundForm({
     if (field) field.focus();
     else issuesRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
   }, [attempts]);
+
+  // Un borrador puede traer datos viejos: valen el nombre y el teléfono que la agenda tiene ahora
+  const known = agenda?.bettors;
+  const rows = useMemo(() => (draft ? storedRows.map((row) => withCurrentBettor(row, known)) : storedRows), [draft, storedRows, known]);
 
   useEffect(() => {
     const empty = rows.every(isBlank) && issues.length === 0 && !listBox.text.trim();

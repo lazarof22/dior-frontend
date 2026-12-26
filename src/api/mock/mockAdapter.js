@@ -122,7 +122,7 @@ function calculate(config) {
 }
 
 /** Identifica los mensajes que se vieron: si al guardar ya no son esos, no se guarda nada. */
-const previewTokenOf = ({ fightNumber }, messages) => JSON.stringify([fightNumber, messages.map(({ phone, text }) => [phone, text])]);
+const previewTokenOf = ({ fightDate, fightNumber }, messages) => JSON.stringify([fightDate, fightNumber, messages.map(({ phone, text }) => [phone, text])]);
 function checkPreview(token, round, messages) {
   if (token && token !== previewTokenOf(round, messages)) {
     throw new ApiError(409, 'PREVIEW_CHANGED', 'Los mensajes cambiaron desde la vista previa: no se guardó nada, revisalos otra vez');

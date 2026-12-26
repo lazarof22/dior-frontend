@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -21,7 +21,7 @@ import ResultsPreview from './ResultsPreview';
 import { distributeRound, newIdempotencyKey, previewRound } from '@/api/rounds.api';
 import { getErrorCode, getErrorMessage, getErrorStatus, hasNoResponse } from '@/api/axiosClient';
 import useMessageCurrency from '@/hooks/useMessageCurrency';
-import { beginAttempt, clearDraft, endAttempt, mayBeSaved, sentOnlyThis } from '@/utils/fightDraft';
+import { beginAttempt, clearDraft, mayBeSaved } from '@/utils/fightDraft';
 import { formatMoney } from '@/utils/format';
 
 const NO_RESPONSE =
@@ -31,6 +31,12 @@ const PREVIEW_CHANGED =
   'No se guardó nada: mientras revisabas se guardó otro cambio y los mensajes ya no eran los que viste. Aquí están los nuevos; revísalos y pulsa «Distribuir» otra vez.';
 const VOIDED_BEFORE = 'La pelea del intento anterior se guardó y después se anuló. Para guardar esta, pulsa «Distribuir» otra vez.';
 const OTHER_FIGHT = 'Esta pelea todavía no se guardó. Revisa los mensajes y pulsa «Distribuir».';
+
+/** true si la pelea guardada tiene el mismo ganador y las mismas apuestas que el cálculo. */
+function sameFight(round, calculation) {
+  const content = ({ winner, currency, operations }) => JSON.stringify([winner, currency, operations.map((op) => [op.bettorId, op.side, op.amount])]);
+  return content(round) === content(calculation);
+}
 
 /** El reintento encontró una pelea ya guardada que puede no ser la de la pantalla: decide el operador. */
 function AlreadySaved({ round, onSame, onOther }) {
@@ -67,12 +73,13 @@ export default function CreateRoundDialog({ open, onClose, region, onDistributed
   const [distributing, setDistributing] = useState(false);
   const [updating, setUpdating] = useState(false); // rehaciendo los textos con otra moneda
   const [error, setError] = useState(null);
-  const [alreadySaved, setAlreadySaved] = useState(null); // respuesta de un reintento que quizá no guardó lo que se ve
+  const [alreadySaved, setAlreadySaved] = useState(null); // { response, attempt }: reintento que quizá no guardó lo que se ve
   const [confirmingClose, setConfirmingClose] = useState(false);
   const messageCurrency = useMessageCurrency();
   const resultsRef = useRef(null);
   const loadedRef = useRef(false); // hay algo en el formulario que se perdería
   const sessionRef = useRef(0); // cambia al cerrar: lo que llegue de una apertura anterior se ignora
+  const sendingRef = useRef(false); // un doble clic no manda dos pedidos
 
   const handleLoaded = useCallback((loaded) => {
     loadedRef.current = loaded;
@@ -120,47 +127,69 @@ export default function CreateRoundDialog({ open, onClose, region, onDistributed
   };
 
   /** La pelea quedó guardada: no hay nada que recuperar, y la próxima lleva otra clave. */
-  const finish = async (response) => {
-    endAttempt();
+  const finish = async (response, attempt) => {
+    attempt.end();
     clearDraft(region.code);
     await onDistributed?.({ response, calculation: result.calculation });
   };
 
   const handleDistribute = async (photo) => {
-    if (!result) return;
+    if (!result || sendingRef.current) return;
+    sendingRef.current = true;
+    const session = sessionRef.current;
     setDistributing(true);
     setError(null);
     const attempt = beginAttempt(JSON.stringify([result.request, photo?.name, photo?.size, photo?.lastModified]), newIdempotencyKey);
 
     try {
       const response = await distributeRound({ ...result.request, previewToken: result.previewToken, photo, idempotencyKey: attempt.key });
-      // Con la misma clave se mandó más de una versión: la guardada puede no ser la que está en pantalla
-      if (response.replayed && !sentOnlyThis()) setAlreadySaved(response);
-      else await finish(response);
+      // Se salió con el envío en camino: no se toca lo que se esté cargando ahora. La clave queda anotada, así que
+      // volver a distribuir encuentra esta pelea en vez de repetirla.
+      if (session !== sessionRef.current) return;
+      // Ya estaba guardada: solo es la de la pantalla si se había mandado esto mismo y el contenido coincide
+      if (response.replayed && !(attempt.repeated && sameFight(response.round, result.calculation))) setAlreadySaved({ response, attempt });
+      else await finish(response, attempt);
     } catch (e) {
-      // Un rechazo (4xx) dice que ESTE envío no se guardó. Sin respuesta, con el tiempo agotado o un 5xx no se sabe,
-      // y la clave se conserva pase lo que pase hasta averiguarlo.
+      // Un rechazo (4xx) dice que ESTE envío no se guardó. Sin respuesta, con el tiempo agotado (también 408) o un 5xx
+      // no se sabe, y la clave se conserva pase lo que pase hasta averiguarlo.
       const status = getErrorStatus(e);
       const code = getErrorCode(e);
-      if (status >= 400 && status < 500) attempt.rejected();
+      if (code === 'ROUND_VOIDED') attempt.end();
+      else if (status >= 400 && status < 500 && status !== 408) attempt.rejected();
+      if (session !== sessionRef.current) return;
       const message = getErrorMessage(e, 'No se pudo distribuir la ronda. Inténtalo de nuevo.');
-      if (code === 'ROUND_VOIDED') {
-        endAttempt();
-        setError(VOIDED_BEFORE);
-      } else if (code === 'PREVIEW_CHANGED') await refreshMessages(result.request, PREVIEW_CHANGED);
-      else if (hasNoResponse(e)) setError(NO_RESPONSE);
+      if (code === 'ROUND_VOIDED') setError(VOIDED_BEFORE);
+      else if (code === 'PREVIEW_CHANGED') await refreshMessages(result.request, PREVIEW_CHANGED);
+      else if (hasNoResponse(e) || status === 408) setError(NO_RESPONSE);
       else if (status >= 500) setError(`${message} Puedes volver a pulsar «Distribuir»: reintentar no duplica la ronda.`);
       else setError(message);
     } finally {
-      setDistributing(false);
+      sendingRef.current = false;
+      if (session === sessionRef.current) setDistributing(false);
     }
   };
 
   const handleOtherFight = () => {
-    endAttempt();
+    alreadySaved.attempt.end();
     setAlreadySaved(null);
     refreshMessages(result.request, OTHER_FIGHT); // la que ya se guardó cambia el número y los saldos de esta
   };
+
+  // Salir de la página cuenta como cerrar
+  useEffect(
+    () => () => {
+      sessionRef.current += 1;
+    },
+    [],
+  );
+
+  // Con un envío sin respuesta, cerrar la pestaña perdería la clave que impide guardar la pelea dos veces
+  useEffect(() => {
+    if (!open) return undefined;
+    const warn = (event) => mayBeSaved() && event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [open]);
 
   // Al terminar la animación de cierre, el diálogo vuelve a su estado inicial (formulario limpio)
   const resetAfterClose = () => {
@@ -233,7 +262,7 @@ export default function CreateRoundDialog({ open, onClose, region, onDistributed
                 region={region}
                 distributing={distributing}
                 error={error}
-                notice={alreadySaved && <AlreadySaved round={alreadySaved.round} onSame={() => finish(alreadySaved)} onOther={handleOtherFight} />}
+                notice={alreadySaved && <AlreadySaved round={alreadySaved.response.round} onSame={() => finish(alreadySaved.response, alreadySaved.attempt)} onOther={handleOtherFight} />}
                 updating={updating}
                 messageCurrency={
                   <MessageCurrencyPicker

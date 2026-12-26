@@ -151,7 +151,7 @@ export function fightBalances(round) {
 export const isFightNumberTaken = ({ id, fightDate, fightNumber }) =>
   fightNumber != null && getRounds().some((round) => round.id !== id && !round.voidedAt && round.fightDate === fightDate && round.fightNumber === fightNumber);
 
-/** Buscador del historial: nombre, teléfono (4 cifras o más), número de pelea o fecha (25/12). */
+/** Buscador del historial: nombre, teléfono (4 cifras o más), número de pelea, fecha (25/12), total o comienzo del ID. */
 export function matchesSearch(round, text) {
   const query = String(text ?? '').trim();
   if (!query) return true;
@@ -161,6 +161,10 @@ export function matchesSearch(round, text) {
   if (digits.length >= 4 && /^[\d\s+().-]+$/.test(query) && round.entries.some((entry) => String(entry.phone).replace(/\D/g, '').includes(digits))) return true;
   const fight = /^(?:pelea\s*)?#?(\d{1,4})$/i.exec(query);
   if (fight && round.fightNumber === Number(fight[1])) return true;
+  const total = query.replace(/^\$|\s*(?:usd|cup)$/gi, '').replace(/,(?=\d{3})/g, '');
+  if (/^\d{1,13}(?:\.\d{1,2})?$/.test(total) && round.totalMoved === Number(total)) return true;
+  const id = query.replace(/^#/, '').toLowerCase();
+  if (id.length >= 6 && String(round.id).toLowerCase().startsWith(id)) return true;
   const date = /^(\d{1,2})\/(\d{1,2})(?:\/(?:20)?(\d{2}))?$/.exec(query);
   if (!date) return false;
   const [year, month, day] = (round.fightDate ?? havanaDate(new Date(round.createdAt))).split('-');
