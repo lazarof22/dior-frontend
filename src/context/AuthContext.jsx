@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { operatorLogin } from '@/api/auth.api';
-import { clearDraft } from '@/utils/fightDraft';
+import { abandonAttempt, clearDraft } from '@/utils/fightDraft';
 import { REGION_LIST } from '@/utils/regions';
 import { clearSession, readSession, saveSession, UNAUTHORIZED_EVENT } from '@/utils/session';
 
@@ -27,6 +27,7 @@ export function AuthProvider({ children }) {
   const logout = useCallback(() => {
     // Salir a propósito descarta la pelea a medio cargar; si la sesión solo vence, se conserva para retomarla
     REGION_LIST.forEach(({ code }) => clearDraft(code));
+    abandonAttempt();
     clearSession();
     setSession(null);
   }, []);

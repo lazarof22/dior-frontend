@@ -74,6 +74,16 @@ const pickPhoto = (name = 'pelea.jpg') =>
 const discard = () => screen.findByRole('dialog', { name: '¿Cerrar y descartar la pelea?' });
 
 /** El diálogo con quien lo abre y lo cierra, como en el dashboard. */
+/** Botón de cerrar la sesión a mano. */
+function Session() {
+  const { logout } = useAuth();
+  return (
+    <button type="button" onClick={logout}>
+      salir
+    </button>
+  );
+}
+
 function Host({ onDistributed, onLateAnswer }) {
   const [open, setOpen] = useState(true);
   return (
@@ -247,7 +257,7 @@ describe('reintentar una distribución sin respuesta', () => {
     expect(onLateAnswer).toHaveBeenLastCalledWith({ saved: false, message: expect.stringMatching(/no se guardó.*Koki.*Mario/) });
   });
 
-  it('otra pelea idéntica, cargada después de descartar o empezar de cero, no pasa por la que se cortó', async () => {
+  it('otra pelea idéntica, cargada después de descartar, empezar de cero o cerrar la sesión, no pasa por la que se cortó', async () => {
     for (const abandon of [
       async () => {
         await user.click(button('Cerrar'));
@@ -259,6 +269,13 @@ describe('reintentar una distribución sin respuesta', () => {
         cleanup();
         openDialog();
         await user.click(button('Empezar de cero'));
+      },
+      async () => {
+        cleanup();
+        renderWithTheme(<AuthProvider><Session /></AuthProvider>);
+        await user.click(button('salir'));
+        cleanup();
+        openDialog();
       },
     ]) {
       distribute = [fail, replay];
@@ -592,14 +609,6 @@ describe('no perder lo cargado', () => {
   });
 
   it('cerrar la sesión a mano borra el borrador; que venza, no', async () => {
-    const Session = () => {
-      const { logout } = useAuth();
-      return (
-        <button type="button" onClick={logout}>
-          salir
-        </button>
-      );
-    };
     openDialog();
     await readList();
     cleanup();
