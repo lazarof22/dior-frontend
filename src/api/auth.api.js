@@ -23,3 +23,11 @@ export async function operatorLogin({ username, password }) {
     },
   };
 }
+
+/**
+ * POST /api/auth/logout: el servidor deja de aceptar `token`.
+ * Se pasa a mano porque la sesión ya se borró del navegador.
+ */
+export async function operatorLogout(token) {
+  await axiosClient.post('/api/auth/logout', null, { headers: { Authorization: `Bearer ${token}` } });
+}

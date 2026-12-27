@@ -26,7 +26,7 @@ if (import.meta.env.VITE_USE_MOCK === 'true') {
 
 axiosClient.interceptors.request.use((config) => {
   const token = getToken();
-  if (token) config.headers.Authorization = `Bearer ${token}`;
+  if (token && !config.headers.Authorization) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
 
@@ -35,8 +35,11 @@ axiosClient.interceptors.response.use(
   (error) => {
     const status = error.response?.status;
     const isLogin = String(error.config?.url ?? '').includes('/auth/operator-login');
-    // Token vencido o inválido: limpia la sesión y avisa a AuthContext
-    if (status === 401 && !isLogin) {
+    // Token vencido o inválido: limpia la sesión y avisa a AuthContext. Una respuesta tardía de una
+    // sesión anterior no cuenta: cerraría la que está abierta.
+    const token = getToken();
+    const isCurrent = !token || error.config?.headers?.Authorization === `Bearer ${token}`;
+    if (status === 401 && !isLogin && isCurrent) {
       clearSession();
       window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
     }

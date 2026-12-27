@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { operatorLogin } from '@/api/auth.api';
+import { operatorLogin, operatorLogout } from '@/api/auth.api';
 import { abandonAttempt, clearDraft } from '@/utils/fightDraft';
 import { REGION_LIST } from '@/utils/regions';
-import { clearSession, readSession, saveSession, UNAUTHORIZED_EVENT } from '@/utils/session';
+import { clearSession, getToken, readSession, saveSession, UNAUTHORIZED_EVENT } from '@/utils/session';
 
 const AuthContext = createContext(null);
 
@@ -28,8 +28,11 @@ export function AuthProvider({ children }) {
     // Salir a propósito descarta la pelea a medio cargar; si la sesión solo vence, se conserva para retomarla
     REGION_LIST.forEach(({ code }) => clearDraft(code));
     abandonAttempt();
+    const token = getToken();
     clearSession();
     setSession(null);
+    // Sin conexión se sale igual: el token ya no está en el navegador y vence solo.
+    if (token) operatorLogout(token).catch(() => {});
   }, []);
 
   const value = useMemo(

@@ -28,6 +28,7 @@ import { normalizeRound } from '@/api/normalizers';
  * que el servidor real, así `rounds.api.js` y `auth.api.js` funcionan igual con el demo y con el backend:
  *
  *   POST   /api/auth/operator-login        → { token, tokenType, expiresIn, operator }
+ *   POST   /api/auth/logout                → 204
  *   GET    /api/bank/summary               → totalBalanceCUP/USD, totalMovedCUP/USD, roundsCount, updatedAt
  *   POST   /api/rounds/calculate           → liquidación (no escribe nada)
  *   POST   /api/rounds/distribute          → multipart + Idempotency-Key → 201 { replayed, queued, bank, round }
@@ -432,6 +433,7 @@ function route(config) {
   const path = url.pathname;
 
   if (method === 'POST' && path === '/api/auth/operator-login') return login(config);
+  if (method === 'POST' && path === '/api/auth/logout') return [204, null];
 
   // Todo lo demás exige sesión
   if (!hasBearer(config)) throw new ApiError(401, 'UNAUTHORIZED', 'Falta el token del operador');

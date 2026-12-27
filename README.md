@@ -122,6 +122,7 @@ cierra la sesión y vuelve al login. Los errores se muestran con el campo `messa
 | Endpoint | Petición | Respuesta esperada (alias aceptados entre paréntesis) |
 | -------- | -------- | ----------------------------------------------------- |
 | `POST /api/auth/operator-login` | `{ username, password }` | `{ token (accessToken, access_token), operator (user): { name (nombre), username } }` |
+| `POST /api/auth/logout` | — | `204`; el token deja de servir |
 | `GET /api/bank/summary` | — | `{ total (bankTotal, accumulated, balance, amount) }`, opcionalmente dentro de `{ data: … }` |
 | `POST /api/rounds/calculate` (el panel ya no lo usa: ver `preview`) | `{ region, winner, bettors: [{ name, phone, amount, side }] }` | `{ operations (results, items, bettors): [{ name, phone, amount, side, won (result: "WON"), net, lost }], bankProfit (bank_profit), calculationId? }` |
 | `POST /api/rounds/distribute` | `multipart/form-data`: `photo` (archivo), `region`, `winner`, `bettors` (JSON en texto), `calculationId?` | `{ roundId (id), messagesSent (sent), bankTotal (bank_total), message }` |
