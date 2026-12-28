@@ -19,8 +19,8 @@ import ChatBubbleOutlineRounded from '@mui/icons-material/ChatBubbleOutlineRound
 import ImageRounded from '@mui/icons-material/ImageRounded';
 import NotificationsOffRounded from '@mui/icons-material/NotificationsOffRounded';
 import SavingsRounded from '@mui/icons-material/SavingsRounded';
-import { getErrorCode, getErrorMessage, getErrorStatus } from '@/api/axiosClient';
-import { voidRound } from '@/api/rounds.api';
+import { getErrorCode, getErrorMessage, getErrorStatus, hasNoResponse } from '@/api/axiosClient';
+import { getHistory, voidRound } from '@/api/rounds.api';
 import { REASON_MAX } from '@/config/app';
 import { colors } from '@/theme/palette';
 import { formatDate, formatMoney, shortId } from '@/utils/format';
@@ -36,18 +36,36 @@ function describeVoidError(error, round) {
   return getErrorMessage(error, 'No se pudo anular la ronda. Inténtalo de nuevo.');
 }
 
+const MAYBE_VOIDED =
+  'No llegó la respuesta del servidor: puede que la ronda ya esté anulada. Estamos actualizando el historial y el banco: ' +
+  'revísalos antes de volver a intentar (repetir no descuenta dos veces).';
+
+/**
+ * El DELETE responde igual si esta llamada anuló la ronda o si ya estaba anulada: se mira antes en las anuladas.
+ * Si no se puede saber, se anula sin más (repetirlo es seguro).
+ */
+async function wasAlreadyVoided({ id, region, currency }) {
+  try {
+    const { rounds } = await getHistory({ region, currency, voided: true, limit: 100 });
+    return rounds.some((item) => item.id === id);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Confirmación para anular una ronda (DELETE /api/rounds/:id). Explica qué pasa antes de hacerlo:
  *  - se revierte del banco lo que la ronda aportó, en la moneda de la ronda;
  *  - se cancelan los mensajes de WhatsApp que sigan pendientes;
  *  - no se avisa a nadie (quien ya recibió su mensaje no recibe ninguna aclaración);
- *  - la foto no se borra.
+ *  - la foto la borra después la limpieza del backend.
  * El motivo es opcional (hasta 200 caracteres) y queda guardado con la ronda.
  *
  * `open` y `round` van separados para que el contenido no desaparezca durante la animación de cierre.
- * Al terminar bien llama a `onVoided({ round, bank })`; el padre refresca banco e historial y avisa.
+ * Al terminar bien llama a `onVoided({ round, bank })`; el padre refresca banco e historial y avisa. Si otra pestaña ya
+ * la había anulado, `onVoided({ target, alreadyVoided: true })`; si la respuesta se pierde, `onUncertain()`.
  */
-export default function VoidRoundDialog({ open, round, onClose, onVoided }) {
+export default function VoidRoundDialog({ open, round, onClose, onVoided, onUncertain }) {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -60,10 +78,20 @@ export default function VoidRoundDialog({ open, round, onClose, onVoided }) {
     setBusy(true);
     setError(null);
     try {
+      if (await wasAlreadyVoided(round)) {
+        await onVoided?.({ target: round, alreadyVoided: true });
+        return;
+      }
       const result = await voidRound(round.id, reason);
       await onVoided?.({ ...result, target: round });
     } catch (e) {
-      setError(describeVoidError(e, round));
+      const status = getErrorStatus(e);
+      if (hasNoResponse(e) || status === 408 || status >= 500) {
+        setError(MAYBE_VOIDED);
+        onUncertain?.();
+      } else {
+        setError(describeVoidError(e, round));
+      }
     } finally {
       setBusy(false);
     }
@@ -130,7 +158,7 @@ export default function VoidRoundDialog({ open, round, onClose, onVoided }) {
                 <ListItemIcon sx={{ minWidth: 36, mt: 0.5 }}>
                   <ImageRounded fontSize="small" sx={{ color: 'text.secondary' }} />
                 </ListItemIcon>
-                <ListItemText primary="La foto de la apuesta no se borra." />
+                <ListItemText primary="La foto de la apuesta se guarda solo por un tiempo." />
               </ListItem>
             </List>
 

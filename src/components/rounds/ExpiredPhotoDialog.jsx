@@ -8,7 +8,7 @@ import DialogTitle from '@mui/material/DialogTitle';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import PhotoPair from './PhotoPair';
-import { getErrorCode, getErrorMessage } from '@/api/axiosClient';
+import { getErrorCode, getErrorMessage, getErrorStatus, hasNoResponse } from '@/api/axiosClient';
 import { uploadRoundPhoto } from '@/api/rounds.api';
 
 function PhotoQuestion({ open, question }) {
@@ -24,7 +24,12 @@ function PhotoQuestion({ open, question }) {
     } catch (e) {
       // 409 PHOTO_NOT_EXPIRED: ya hay una foto (otra subida llegó antes), se sigue con ella
       if (getErrorCode(e) !== 'PHOTO_NOT_EXPIRED') {
-        setError(getErrorMessage(e, 'Error del servidor').replace(/\.$/, ''));
+        // Sin respuesta, la foto pudo haber subido: no se dice que falló. Reintentar es seguro.
+        setError(
+          hasNoResponse(e) || getErrorStatus(e) === 408
+            ? 'No se pudo confirmar que la foto subiera, y no se envió nada.'
+            : `No se pudo subir la foto y no se envió nada. ${getErrorMessage(e, 'Error del servidor').replace(/\.$/, '')}.`,
+        );
         setUploading(false);
         return;
       }
@@ -44,7 +49,7 @@ function PhotoQuestion({ open, question }) {
         <PhotoPair onChange={setPhoto} disabled={uploading} />
         {error && (
           <Alert severity="error" sx={{ mt: 2 }}>
-            No se pudo subir la foto y no se envió nada. {error}. Puede reintentar o seguir sin foto.
+            {error} Puede reintentar o seguir sin foto.
           </Alert>
         )}
       </DialogContent>

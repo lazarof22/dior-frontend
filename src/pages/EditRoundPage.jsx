@@ -21,7 +21,7 @@ import { MessageCurrencyDialog, MessageCurrencyPicker } from '@/components/round
 import RoundForm from '@/components/rounds/RoundForm';
 import { currencyLabel } from '@/components/rounds/SettlementView';
 import { findRound, previewRoundEdit, updateRound } from '@/api/rounds.api';
-import { getErrorCode, getErrorMessage, getErrorStatus } from '@/api/axiosClient';
+import { getErrorCode, getErrorMessage, getErrorStatus, hasNoResponse } from '@/api/axiosClient';
 import { useBank } from '@/context/BankContext';
 import useAgenda from '@/hooks/useAgenda';
 import useMessageCurrency from '@/hooks/useMessageCurrency';
@@ -37,6 +37,8 @@ const STALE_MESSAGE = 'La ronda cambió mientras la editabas: recarga la ronda p
 const PREVIEW_CHANGED =
   'No se guardó nada: mientras revisabas se guardó otra pelea y los mensajes ya no eran los que viste. Aquí están los nuevos; revísalos y vuelve a confirmar.';
 const VOIDED_MESSAGE = 'La ronda ya está anulada.';
+const MAYBE_SAVED = 'No llegó la respuesta del intento anterior: puede que tu corrección ya esté guardada.';
+const UNCHECKED = 'No se pudo comprobar si la ronda cambió: estos datos pueden no ser los últimos. Revisa tu conexión y recarga la página.';
 
 /** Valores iniciales del editor a partir de la ronda: lo que escribió el operador y en qué moneda, no el monto convertido. */
 const toInitial = (round) => ({
@@ -55,18 +57,15 @@ const toInitial = (round) => ({
 });
 
 /**
- * La ronda a editar. El backend no tiene GET /api/rounds/:id, así que sale de (1) el estado del router
- * (la fila del historial), (2) sessionStorage (si la pestaña se recargó) o (3) una búsqueda en el historial
- * (enlace abierto "en frío"). `reload()` vuelve a buscarla en el historial para traer la última revisión.
+ * La ronda a editar. El backend no tiene GET /api/rounds/:id, así que al abrir se busca en el historial: la copia
+ * del estado del router (la fila) o de sessionStorage (pestaña recargada) puede ser anterior a lo último guardado.
+ * Esa copia se usa solo si la búsqueda falla (`unchecked`). `reload()` la vuelve a buscar.
  */
 function useEditableRound(id, routeRound) {
-  const [state, setState] = useState(() => {
-    const known = [routeRound, readStashedRound(id)].find((round) => round && String(round.id) === String(id));
-    return known ? { status: 'ready', round: known, version: 0 } : { status: 'loading', round: null, version: 0 };
-  });
+  const [known] = useState(() => [routeRound, readStashedRound(id)].find((round) => round && String(round.id) === String(id)));
+  const [state, setState] = useState({ status: 'loading', round: null, version: 0 });
 
   useEffect(() => {
-    if (state.status !== 'loading') return undefined;
     let ignore = false;
     findRound(id)
       .then((found) => {
@@ -75,14 +74,14 @@ function useEditableRound(id, routeRound) {
         setState(found ? { status: 'ready', round: found.round, version: 0 } : { status: 'notfound', round: null, version: 0 });
       })
       .catch((error) => {
-        if (!ignore) setState({ status: 'error', round: null, version: 0, message: getErrorMessage(error, 'No se pudo cargar la ronda.') });
+        if (ignore) return;
+        if (known) setState({ status: 'ready', round: known, version: 0, unchecked: true });
+        else setState({ status: 'error', round: null, version: 0, message: getErrorMessage(error, 'No se pudo cargar la ronda.') });
       });
     return () => {
       ignore = true;
     };
-    // Solo al abrir la pantalla: los cambios posteriores de estado no deben repetir la búsqueda
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [id, known]);
 
   const reload = useCallback(async () => {
     const found = await findRound(id);
@@ -123,7 +122,7 @@ function describeSaveError(error) {
  * Editor y vista previa de una ronda concreta. Vive con `key={version}`: al recargar la ronda se vuelve a
  * montar con los datos nuevos (formulario, región, paso y vista previa vuelven a cero).
  */
-function EditorWorkspace({ round, onReload }) {
+function EditorWorkspace({ round, onReload, onMaybeSaved }) {
   const navigate = useNavigate();
   const { refresh: refreshBank } = useBank();
   const { push } = useNotifications();
@@ -134,6 +133,7 @@ function EditorWorkspace({ round, onReload }) {
   const [confirming, setConfirming] = useState(false);
   const [saveError, setSaveError] = useState(null); // { kind, message }
   const [reloading, setReloading] = useState(false);
+  const unansweredRef = useRef(false); // se mandó a guardar y no se supo cómo terminó
   const previewRef = useRef(null);
   const [updating, setUpdating] = useState(false);
   const messageCurrency = useMessageCurrency(choicesOf(round));
@@ -144,11 +144,24 @@ function EditorWorkspace({ round, onReload }) {
 
   const step = preview ? 1 : 0;
 
+  /** La ronda cambió después de un guardado sin respuesta: se traen los datos actuales y se avisa. */
+  const showMaybeSaved = async () => {
+    try {
+      await onReload();
+      refreshBank();
+      onMaybeSaved(`${MAYBE_SAVED} Estos son los datos actuales de la ronda: revísalos antes de volver a cambiar algo.`);
+    } catch {
+      setSaveError({ kind: 'stale', message: `${MAYBE_SAVED} Recarga la ronda y revísala antes de volver a cambiar algo.` });
+    }
+  };
+  const changedElsewhere = (data) => data.revision !== null && data.revision !== round.revision;
+
   const handlePreview = async (typed) => {
     setSaveError(null);
     const request = await messageCurrency.prepare(typed);
     if (!request) return;
     const data = await previewRoundEdit(round.id, request);
+    if (unansweredRef.current && changedElsewhere(data)) return showMaybeSaved();
     setPreview({ request, data });
     setTimeout(() => previewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
   };
@@ -161,9 +174,13 @@ function EditorWorkspace({ round, onReload }) {
     setSaveError(null);
     try {
       const data = await previewRoundEdit(round.id, request);
+      if (unansweredRef.current && changedElsewhere(data)) {
+        await showMaybeSaved();
+        return;
+      }
       setPreview({ request, data });
       // Si lo que cambió es esta misma ronda, volver a confirmar no serviría: hay que recargarla
-      setSaveError(data.revision !== null && data.revision !== round.revision ? { kind: 'stale', message: STALE_MESSAGE } : notice);
+      setSaveError(changedElsewhere(data) ? { kind: 'stale', message: STALE_MESSAGE } : notice);
     } catch (error) {
       if (notice) setPreview(null); // los textos que se ven ya no valen
       const problem = describeSaveError(error);
@@ -193,7 +210,11 @@ function EditorWorkspace({ round, onReload }) {
         { replace: true, state: { flash: { severity: 'success', message: `Ronda ${label} editada (revisión ${result.round.revision ?? '—'}). ${detail}` } } },
       );
     } catch (error) {
-      if (getErrorCode(error) === 'PREVIEW_CHANGED') await refreshPreview(preview.request, { kind: 'error', message: PREVIEW_CHANGED });
+      const code = getErrorCode(error);
+      const status = getErrorStatus(error);
+      if (hasNoResponse(error) || status === 408 || status >= 500) unansweredRef.current = true;
+      if (code === 'PREVIEW_CHANGED') await refreshPreview(preview.request, { kind: 'error', message: PREVIEW_CHANGED });
+      else if (code === 'REVISION_MISMATCH' && unansweredRef.current) await showMaybeSaved();
       else setSaveError(describeSaveError(error));
     } finally {
       setConfirming(false);
@@ -316,7 +337,8 @@ function EditorWorkspace({ round, onReload }) {
  */
 export default function EditRoundPage({ id }) {
   const location = useLocation();
-  const { status, round, version, message, reload } = useEditableRound(id, location.state?.round);
+  const { status, round, version, message, unchecked, reload } = useEditableRound(id, location.state?.round);
+  const [maybeSaved, setMaybeSaved] = useState(null); // queda aquí porque recargar vuelve a montar el editor
   const backRegion = round?.region ?? DEFAULT_REGION;
 
   return (
@@ -362,7 +384,15 @@ export default function EditRoundPage({ id }) {
         </Alert>
       )}
 
-      {status === 'ready' && !round.voided && <EditorWorkspace key={version} round={round} onReload={reload} />}
+      {unchecked && <Alert severity="warning">{UNCHECKED}</Alert>}
+
+      {maybeSaved && (
+        <Alert severity="warning" data-testid="maybe-saved">
+          {maybeSaved}
+        </Alert>
+      )}
+
+      {status === 'ready' && !round.voided && <EditorWorkspace key={version} round={round} onReload={reload} onMaybeSaved={setMaybeSaved} />}
     </Stack>
   );
 }

@@ -275,6 +275,7 @@ describe('corregir una pelea cuya foto venció', () => {
       if (url.endsWith('/photo')) return { data: { round: roundData({ photoUrl: 'https://x/nueva.jpg' }) } };
       return { data: { settlement: roundData(), revision: 1, bank: {}, messages: { resend, unchanged: 1, removed: [] }, previews: [], previewToken: 'huella', fightNumberTaken: false } };
     });
+    get.mockResolvedValue({ data: { rounds: [roundData()], pagination: { total: 1 } } });
     put = vi.spyOn(axiosClient, 'put').mockImplementation(async () => {
       order.push('put');
       return { data: { round: roundData({ revision: 2 }), queued: 1, messages: { resend, unchanged: 1, removed: [] } } };
@@ -288,7 +289,7 @@ describe('corregir una pelea cuya foto venció', () => {
         </BankProvider>
       </MemoryRouter>,
     );
-    await user.click(button('Vista previa'));
+    await user.click(await screen.findByRole('button', { name: 'Vista previa' }));
     await user.click(await screen.findByRole('checkbox'));
   };
   const confirm = () => user.click(button(/Confirmar edición/));

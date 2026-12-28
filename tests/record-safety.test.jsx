@@ -469,6 +469,8 @@ describe('se guarda lo que se aprobó', () => {
     const put = vi.spyOn(axiosClient, 'put').mockImplementation(async () => {
       throw rejected(409, 'PREVIEW_CHANGED', 'cambió');
     });
+    const saved = { ...savedRound(8), currency: 'USD', fightDate: '2026-12-25', revision: 1, entries };
+    axiosClient.get.mockImplementation(async (url) => ({ data: url.includes('history') ? { rounds: [saved] } : { bettors: [koki, mario] } }));
     renderWithTheme(
       <MemoryRouter initialEntries={[{ pathname: '/rondas/r-8/editar', state: { round } }]}>
         <BankProvider>
@@ -478,7 +480,7 @@ describe('se guarda lo que se aprobó', () => {
         </BankProvider>
       </MemoryRouter>,
     );
-    await user.click(button('Vista previa'));
+    await user.click(await screen.findByRole('button', { name: 'Vista previa' }));
     await screen.findByText('KOKI ANTES');
     await user.click(screen.getByRole('checkbox'));
     current = { revision: 1, token: 'nuevo', caption: 'KOKI AHORA' };

@@ -144,11 +144,15 @@ export default function DashboardPage() {
     navigate(`/rondas/${encodeURIComponent(round.id)}/editar`, { state: { round } });
   };
 
-  const handleVoided = ({ round, target }) => {
+  const handleVoided = ({ round, target, alreadyVoided }) => {
     setVoidState((state) => ({ ...state, open: false }));
     refreshAll();
-    const bankCut = formatMoney(round?.bankProfit ?? target.bankProfit, target.currency);
     const label = `#${shortId(target.id)}`;
+    if (alreadyVoided) {
+      showToast('info', `La ronda ${label} ya estaba anulada: ahora no se revirtió nada.`);
+      return;
+    }
+    const bankCut = formatMoney(round?.bankProfit ?? target.bankProfit, target.currency);
     push({ title: `Ronda ${label} anulada`, body: `Se revirtieron ${bankCut} del banco en ${target.currency}.` });
     showToast('success', `Ronda ${label} anulada. Se revirtieron ${bankCut} del banco en ${target.currency}.`);
   };
@@ -285,6 +289,7 @@ export default function DashboardPage() {
         round={voidState.round}
         onClose={() => setVoidState((state) => ({ ...state, open: false }))}
         onVoided={handleVoided}
+        onUncertain={refreshAll}
       />
 
       <CorrectPhoneDialog

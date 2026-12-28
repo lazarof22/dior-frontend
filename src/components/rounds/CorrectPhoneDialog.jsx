@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -27,7 +27,7 @@ function describePhoneError(error) {
   return getErrorMessage(error, 'No se pudo corregir el teléfono. Inténtalo de nuevo.');
 }
 
-function PhoneForm({ round, entry, onClose, onFixed }) {
+function PhoneForm({ round, entry, savingRef, onClose, onFixed }) {
   const [phone, setPhone] = useState(() => parsePhone(entry.phone, round.region));
   const [saved, setSaved] = useState(() => composePhone(phone)); // último número que guardó el servidor
   const [busy, setBusy] = useState(false);
@@ -42,8 +42,10 @@ function PhoneForm({ round, entry, onClose, onFixed }) {
     event.preventDefault();
     if (busy || problem || typed === saved) return;
     setBusy(true);
+    savingRef.current = true;
     setNotice(null);
     if (!(await photo.ask(round))) {
+      savingRef.current = false;
       setBusy(false);
       return;
     }
@@ -54,10 +56,12 @@ function PhoneForm({ round, entry, onClose, onFixed }) {
         const region = REGIONS[round.region]?.label ?? 'la región de la ronda';
         setNotice({ severity: 'warning', message: `Se guardó, pero no es un número válido para ${region}: todavía no recibirá su mensaje.` });
       }
+      savingRef.current = false;
       onFixed?.({ round, entry, phone: typed, sendable });
     } catch (e) {
       setNotice({ severity: 'error', message: describePhoneError(e) });
     } finally {
+      savingRef.current = false;
       setBusy(false);
     }
   };
@@ -119,13 +123,17 @@ function PhoneForm({ round, entry, onClose, onFixed }) {
  * `open` va separado de `entry` para que el contenido no desaparezca durante la animación de cierre.
  */
 export default function CorrectPhoneDialog({ open, round, entry, onClose, onFixed }) {
+  const savingRef = useRef(false);
+  // Escape o un clic fuera, mientras se guarda, esconderían el error del servidor
+  const handleClose = () => !savingRef.current && onClose();
+
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs" aria-labelledby="correct-phone-title">
+    <Dialog open={open} onClose={handleClose} fullWidth maxWidth="xs" aria-labelledby="correct-phone-title">
       <DialogTitle id="correct-phone-title" sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
         <EditRounded sx={{ color: colors.mint }} />
         Corregir teléfono
       </DialogTitle>
-      {round && entry && <PhoneForm round={round} entry={entry} onClose={onClose} onFixed={onFixed} />}
+      {round && entry && <PhoneForm round={round} entry={entry} savingRef={savingRef} onClose={onClose} onFixed={onFixed} />}
     </Dialog>
   );
 }

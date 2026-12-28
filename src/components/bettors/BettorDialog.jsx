@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -17,7 +17,7 @@ import { nameKey } from '@/utils/bettorName';
 import { DEFAULT_REGION } from '@/utils/regions';
 import { composePhone, defaultCountry, parsePhone, phoneError } from '@/utils/phoneInput';
 
-function BettorForm({ bettor, initialName, regionCode, onClose, onSaved }) {
+function BettorForm({ bettor, initialName, regionCode, savingRef, onClose, onSaved }) {
   const [name, setName] = useState(bettor?.name ?? initialName);
   const [phone, setPhone] = useState(() => (bettor ? parsePhone(bettor.phone, regionCode) : { country: defaultCountry(regionCode), number: '' }));
   const [submitted, setSubmitted] = useState(false);
@@ -33,11 +33,15 @@ function BettorForm({ bettor, initialName, regionCode, onClose, onSaved }) {
     setSubmitted(true);
     if (busy || nameProblem || phoneProblem) return;
     setBusy(true);
+    savingRef.current = true;
     setError(null);
     const values = { name: name.trim(), phone: composePhone(phone) };
     try {
-      onSaved(bettor ? await updateBettor(bettor.id, values) : await createBettor(values));
+      const saved = bettor ? await updateBettor(bettor.id, values) : await createBettor(values);
+      savingRef.current = false;
+      onSaved(saved);
     } catch (e) {
+      savingRef.current = false;
       setError(getErrorMessage(e, 'No se pudo guardar el apostador. Inténtalo de nuevo.'));
       setBusy(false);
     }
@@ -89,13 +93,17 @@ function BettorForm({ bettor, initialName, regionCode, onClose, onSaved }) {
  * lista pegada y `regionCode` decide con qué país arranca el teléfono. `onSaved(bettor)` recibe el apostador guardado; quien lo abre decide cerrarlo.
  */
 export default function BettorDialog({ open, bettor = null, initialName = '', regionCode = DEFAULT_REGION, onClose, onSaved }) {
+  const savingRef = useRef(false);
+  // Escape o un clic fuera, mientras se guarda, esconderían el error del servidor
+  const handleClose = () => !savingRef.current && onClose();
+
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs" aria-labelledby="bettor-title">
+    <Dialog open={open} onClose={handleClose} fullWidth maxWidth="xs" aria-labelledby="bettor-title">
       <DialogTitle id="bettor-title" sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
         <PersonAddAlt1Rounded sx={{ color: colors.mint }} />
         {bettor ? 'Editar apostador' : 'Agregar apostador'}
       </DialogTitle>
-      <BettorForm bettor={bettor} initialName={initialName} regionCode={regionCode} onClose={onClose} onSaved={onSaved} />
+      <BettorForm bettor={bettor} initialName={initialName} regionCode={regionCode} savingRef={savingRef} onClose={onClose} onSaved={onSaved} />
     </Dialog>
   );
 }
