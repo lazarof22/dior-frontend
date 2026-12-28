@@ -26,7 +26,7 @@ import { colors } from '@/theme/palette';
  * Sin enlaces de registro ni de recuperación de contraseña.
  */
 export default function OperatorLoginPage() {
-  const { isAuthenticated, login } = useAuth();
+  const { isAuthenticated, sessionEnded, login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const from = location.state?.from ? `${location.state.from.pathname}${location.state.from.search ?? ''}` : '/';
@@ -82,6 +82,12 @@ export default function OperatorLoginPage() {
               Panel de apuestas · acceso restringido
             </Typography>
           </Stack>
+
+          {sessionEnded && (
+            <Alert severity="info" variant="outlined" sx={{ mb: 2.5 }}>
+              Tu sesión terminó. Vuelve a entrar para seguir.
+            </Alert>
+          )}
 
           <Box component="form" onSubmit={handleSubmit} noValidate>
             <Stack spacing={2.25}>

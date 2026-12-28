@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import Alert from '@mui/material/Alert';
 import AppBar from '@mui/material/AppBar';
 import Avatar from '@mui/material/Avatar';
 import Badge from '@mui/material/Badge';
@@ -69,9 +70,11 @@ const figureDivider = {
  */
 export default function TopbarDIOR({ onMenu, showMenuButton = false, onAddBettor }) {
   const { operator, logout } = useAuth();
-  const { balances, loading } = useBank();
+  const { balances, loading, error } = useBank();
   const { items, unread, markAllRead } = useNotifications();
   const waiting = loading && balances == null;
+  // Sin datos del servidor, una raya: un cero se leería como un banco vacío
+  const figure = (code) => (balances ? formatMoney(balances[code] ?? 0, code) : '—');
 
   const [bellAnchor, setBellAnchor] = useState(null);
   const [userAnchor, setUserAnchor] = useState(null);
@@ -136,7 +139,7 @@ export default function TopbarDIOR({ onMenu, showMenuButton = false, onAddBettor
         <Box
           role="status"
           aria-live="polite"
-          aria-label={`${BANK_LABEL}: ${formatMoney(balances?.USD ?? 0)} y ${formatMoney(balances?.CUP ?? 0, 'CUP')}`}
+          aria-label={balances ? `${BANK_LABEL}: ${figure('USD')} y ${figure('CUP')}` : `${BANK_LABEL}: sin datos`}
           sx={{
             ...glassPill,
             gap: 1.5,
@@ -183,10 +186,10 @@ export default function TopbarDIOR({ onMenu, showMenuButton = false, onAddBettor
                 (que cuelga a la izquierda del CUP, fuera de la caja) queda recortado y desaparece solo. */}
             <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 2.5, overflow: 'hidden' }}>
               <Typography sx={figureSx}>
-                {waiting ? <Skeleton width={72} sx={{ display: 'inline-block' }} /> : formatMoney(balances?.USD ?? 0)}
+                {waiting ? <Skeleton width={72} sx={{ display: 'inline-block' }} /> : figure('USD')}
               </Typography>
               <Typography sx={{ ...figureSx, position: 'relative', '&::before': figureDivider }}>
-                {waiting ? <Skeleton width={84} sx={{ display: 'inline-block' }} /> : formatMoney(balances?.CUP ?? 0, 'CUP')}
+                {waiting ? <Skeleton width={84} sx={{ display: 'inline-block' }} /> : figure('CUP')}
               </Typography>
             </Box>
           </Box>
@@ -281,6 +284,13 @@ export default function TopbarDIOR({ onMenu, showMenuButton = false, onAddBettor
             Cerrar sesión
           </MenuItem>
         </Menu>
+
+        {/* Sin la barra lateral a la vista (menú cerrado), el aviso de conexión va aquí */}
+        {showMenuButton && error && (
+          <Alert severity="error" variant="outlined" role="status" sx={{ order: 13, width: '100%', py: 0.25, fontWeight: 700 }}>
+            Sin conexión con el servidor
+          </Alert>
+        )}
       </Toolbar>
     </AppBar>
   );

@@ -136,7 +136,7 @@ export default function TotalAssetCard({ region, reloadKey = 0 }) {
               data-testid={`bank-card-${code}`}
               sx={{ fontSize: 24, fontWeight: 700, fontVariantNumeric: 'tabular-nums', textAlign: 'right' }}
             >
-              {bankLoading && !balances ? <Skeleton width={120} sx={{ display: 'inline-block' }} /> : formatMoney(balances?.[code] ?? 0, code)}
+              {bankLoading && !balances ? <Skeleton width={120} sx={{ display: 'inline-block' }} /> : balances ? formatMoney(balances[code] ?? 0, code) : '—'}
             </Typography>
           </Stack>
         ))}

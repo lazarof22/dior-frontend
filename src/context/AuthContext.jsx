@@ -8,11 +8,13 @@ const AuthContext = createContext(null);
 
 /** Sesión del operador (acceso único, Readme §3.1). El token vive en localStorage. */
 export function AuthProvider({ children }) {
-  const [session, setSession] = useState(() => readSession());
+  // `ended`: la sesión se cortó sola (venció o el servidor la cerró) y el ingreso lo dice
+  const [{ session, ended }, setAuth] = useState(() => ({ session: readSession(), ended: false }));
 
   // axiosClient avisa cuando el backend responde 401 (token vencido)
   useEffect(() => {
-    const onUnauthorized = () => setSession(null);
+    // Si ya se había salido a propósito, una respuesta rezagada no avisa nada
+    const onUnauthorized = () => setAuth((auth) => (auth.session ? { session: null, ended: true } : auth));
     window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
     return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
   }, []);
@@ -20,7 +22,7 @@ export function AuthProvider({ children }) {
   const login = useCallback(async (credentials) => {
     const next = await operatorLogin(credentials);
     saveSession(next);
-    setSession(next);
+    setAuth({ session: next, ended: false });
     return next;
   }, []);
 
@@ -30,7 +32,7 @@ export function AuthProvider({ children }) {
     abandonAttempt();
     const token = getToken();
     clearSession();
-    setSession(null);
+    setAuth({ session: null, ended: false });
     // Sin conexión se sale igual: el token ya no está en el navegador y vence solo.
     if (token) operatorLogout(token).catch(() => {});
   }, []);
@@ -39,10 +41,11 @@ export function AuthProvider({ children }) {
     () => ({
       operator: session?.operator ?? null,
       isAuthenticated: Boolean(session?.token),
+      sessionEnded: ended,
       login,
       logout,
     }),
-    [session, login, logout],
+    [session, ended, login, logout],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

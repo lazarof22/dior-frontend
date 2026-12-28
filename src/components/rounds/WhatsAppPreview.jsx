@@ -62,7 +62,7 @@ export function WhatsAppBubble({ message }) {
           </Stack>
         </Box>
       </Box>
-      <Typography variant="caption" sx={{ display: 'block', mt: 0.5, textAlign: 'right', color: 'text.secondary' }}>
+      <Typography variant="caption" sx={{ display: 'block', mt: 0.5, textAlign: 'right', color: 'text.secondary', overflowWrap: 'anywhere' }}>
         Para: {message.phone}
         {recipient ? ` · ${recipient}` : ''} · {MESSAGE_TYPE_LABEL[message.type]}
       </Typography>
@@ -134,8 +134,8 @@ export default function WhatsAppPreview({ messages, settlement }) {
 
       {skipped.length > 0 && (
         <Alert severity="warning" variant="outlined" sx={{ mb: 1.5 }}>
-          <strong>Sin WhatsApp:</strong> {skipped.map((op) => `${op.name} (${op.phone})`).join(', ')}. Ese teléfono no recibirá mensaje (el
-          backend no pudo asociarlo a la región).
+          <strong>Sin WhatsApp:</strong> {skipped.map((op) => `${op.name} (${op.phone})`).join(', ')}. Ese teléfono no recibirá mensaje (no es un
+          número válido para la región).
         </Alert>
       )}
 

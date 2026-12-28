@@ -180,8 +180,8 @@ function BettorRow({ index, row, bettors, region, cup, virado, errors, showError
         backgroundColor: alpha('#FFFFFF', 0.03),
         border: `1px solid ${alpha('#FFFFFF', 0.07)}`,
         gridTemplateColumns: {
-          // en el teléfono: nombre y monto arriba, teléfono debajo a todo el ancho
-          xs: 'repeat(2, minmax(0, 1fr))',
+          // en el teléfono, todo a lo ancho: a medias, el nombre del apostador no se llegaba a leer
+          xs: 'minmax(0, 1fr)',
           // el monto lleva debajo la conversión a CUP: necesita algo más de ancho
           md: row.manual ? 'minmax(0,1.05fr) minmax(0,1.2fr) minmax(0,1.05fr) auto' : 'minmax(0,1.7fr) minmax(0,1fr) auto',
         },

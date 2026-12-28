@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -101,11 +101,14 @@ export default function WhatsappPage() {
   const [busy, setBusy] = useState(null); // 'reconnect' | 'unlink'
   const [actionError, setActionError] = useState(null);
   const [confirming, setConfirming] = useState(false);
+  const runningRef = useRef(false); // un doble clic no manda dos pedidos
 
   const view = connectionStatus(connection);
   const hasDevice = Boolean(connection) && connection.status !== 'not_applicable';
 
   const run = async (name, action, fallback) => {
+    if (runningRef.current) return;
+    runningRef.current = true;
     setBusy(name);
     setActionError(null);
     try {
@@ -114,6 +117,7 @@ export default function WhatsappPage() {
       setActionError(getErrorMessage(e, fallback));
     } finally {
       await refresh();
+      runningRef.current = false;
       setBusy(null);
     }
   };

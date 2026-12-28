@@ -57,6 +57,8 @@ const ACTIONS_FROM = 600;
 const EXTRA_FROM = 820;
 const colActions = showFrom(ACTIONS_FROM);
 const colExtra = showFrom(EXTRA_FROM);
+/* En un teléfono de 360 px la columna «Estado» quedaba cortada: la hora baja de línea y las celdas se juntan */
+const NARROW = `@container ${CONTAINER} (max-width: 449px)`;
 const onlyNarrow = { [`@container ${CONTAINER} (min-width: ${EXTRA_FROM}px)`]: { display: 'none' } };
 
 const REGION_FILTERS = [
@@ -229,7 +231,7 @@ function RoundRow({ round, region, showRegion, open, onToggle, onEdit, onVoid, o
           <Typography sx={{ fontWeight: 600, fontSize: { xs: '0.8125rem', sm: '0.875rem' }, fontVariantNumeric: 'tabular-nums', ...mutedSx }}>
             {formatDate(round.date)}
           </Typography>
-          <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+          <Typography variant="caption" sx={{ color: 'text.secondary', [NARROW]: { display: 'block', whiteSpace: 'normal' } }}>
             {/* Con la tabla angosta no se ve la columna de la ronda: el número va aquí */}
             {round.fightNumber && (
               <Box component="span" sx={onlyNarrow}>
@@ -251,7 +253,7 @@ function RoundRow({ round, region, showRegion, open, onToggle, onEdit, onVoid, o
 
         <TableCell
           align="center"
-          sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums', [`@container ${CONTAINER} (max-width: 449px)`]: { fontSize: '0.75rem' }, ...mutedSx }}
+          sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums', [NARROW]: { fontSize: '0.75rem' }, ...mutedSx }}
         >
           {/* En CUP el sufijo puede bajar de línea si la tabla va justa (1,250,000.00 CUP) */}
           <Box component="span" sx={{ whiteSpace: 'normal', textDecoration: muted ? 'line-through' : 'none' }}>
@@ -450,6 +452,9 @@ export default function HistoryTable({
               '& .MuiTableCell-root': { px: { xs: 0.5, sm: 1.5 }, whiteSpace: 'nowrap' },
               '& .MuiTableCell-root:first-of-type': { pl: { xs: 0.5, sm: 1 }, pr: 0 },
               '& .MuiTableCell-root:nth-of-type(2)': { pl: { xs: 0.5, sm: 1 } },
+              // Los avisos que ocupan toda la tabla (error, vacío) sí bajan de línea
+              '& .MuiTableCell-root[colspan]': { whiteSpace: 'normal' },
+              [`@container ${CONTAINER} (max-width: 359px)`]: { '& .MuiTableCell-root': { px: 0.25 } },
             }}
           >
             <TableHead>

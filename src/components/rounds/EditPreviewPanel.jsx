@@ -142,7 +142,7 @@ function MessagesImpact({ messages, previews }) {
                 <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', mb: 1 }}>
                   <Typography sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{item.phone}</Typography>
                   {names.length > 0 && (
-                    <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                    <Typography variant="body2" sx={{ color: 'text.secondary', minWidth: 0, overflowWrap: 'anywhere' }}>
                       {names.join(', ')}
                     </Typography>
                   )}
@@ -193,7 +193,7 @@ function MessagesImpact({ messages, previews }) {
                 <PersonRemoveRounded fontSize="small" sx={{ color: colors.redSoft }} />
                 <Typography sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{item.phone}</Typography>
                 {item.bettorNames.length > 0 && (
-                  <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                  <Typography variant="body2" sx={{ color: 'text.secondary', minWidth: 0, overflowWrap: 'anywhere' }}>
                     {item.bettorNames.join(', ')}
                   </Typography>
                 )}

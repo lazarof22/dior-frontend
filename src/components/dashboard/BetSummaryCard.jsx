@@ -67,7 +67,7 @@ export default function BetSummaryCard({ region, moved, loading, onNewFight }) {
         ) : (
           CURRENCIES.map((code) => (
             <Typography key={code} variant="h5" component="p" aria-live="polite" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-              {formatMoney(moved?.[code] ?? 0, code)}
+              {moved ? formatMoney(moved[code] ?? 0, code) : '—'}
             </Typography>
           ))
         )}

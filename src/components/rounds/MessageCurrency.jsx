@@ -75,7 +75,7 @@ function Question({ people, currency, rate = null, editing = false, onAnswer, on
   return (
     <Box component="form" noValidate onSubmit={submit}>
       <DialogTitle id="message-currency-title">{editing ? 'Cambio de los mensajes' : '¿En qué moneda va el mensaje?'}</DialogTitle>
-      <DialogContent>
+      <DialogContent sx={{ overflowWrap: 'anywhere' }}>
         <Typography variant="body2" sx={{ mb: 2, color: 'text.secondary' }}>
           {people.length > 0 && `${whoBet(people)} `}
           Solo cambia el texto: las cuentas quedan igual.
