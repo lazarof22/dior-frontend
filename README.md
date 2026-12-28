@@ -194,14 +194,14 @@ dior-frontend/
     │   └── WhatsappPage.jsx
     ├── components/
     │   ├── layout/           # AppLayout · Sidebar · TopbarDIOR · ProtectedRoute
-    │   ├── dashboard/        # EventHeroCard · BetSummaryCard · TotalAssetCard · AssetDonut
+    │   ├── dashboard/        # BetSummaryCard · TotalAssetCard · AssetDonut
     │   ├── rounds/           # CreateRoundPanel · CreateRoundDialog · RoundForm · PasteListBox · ResultsPreview · WhatsAppPreview · PhotoPair · PhotoDropzone · MessageCurrency · HistoryTable
     │   ├── bettors/          # BettorDialog · BettorField
     │   └── common/           # DiorLogo · GlassCard · SideSelector
-    ├── hooks/                # useAgenda · useRegion · useCountdown · useCountUp
+    ├── hooks/                # useAgenda · useRegion · useRoundsHistory · useRoundsVolume · useDebounced…
     ├── utils/                # format (dinero y moneda, fechas…) · regions · session · virado ("Se vira") · whatsappMessages (nombres de los tipos de mensaje) · bettorName
-    ├── config/               # app.js (constantes y .env) · events.js (eventos de ejemplo)
-    └── assets/event-hero.jpg
+    ├── config/               # app.js (constantes y .env)
+    └── assets/event-hero.jpg # solo la usa el modo demo como foto de las rondas de ejemplo
 ```
 
 La región activa vive en la URL (`/?region=RD` o `/?region=CUBA`), así que se conserva al recargar y se puede compartir el enlace.
@@ -266,9 +266,6 @@ Las variables `VITE_*` se incorporan **al compilar**: si las cambias en Vercel, 
 
 ## 6. Antes de pasar a producción
 
-- **Foto del evento** (`src/assets/event-hero.jpg`): es un recorte de la maqueta como marcador; reemplázala por la imagen real.
-- **Eventos activos** (`src/config/events.js`): el Readme no define un endpoint de eventos, así que los datos de la tarjeta
-  principal (nombre de los competidores, cuenta regresiva) son de ejemplo. Cuando exista el endpoint, se sustituye ese archivo.
 - La sesión se guarda en `localStorage` (clave `dior.session`) y el contador del banco se refresca cada 30 s y al volver a
   la pestaña (`BANK_POLL_MS` en `src/config/app.js`).
 - Si el backend usa otros nombres de campo o de región, ajusta únicamente `src/api/*.js` (ver sección 2).

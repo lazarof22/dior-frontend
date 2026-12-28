@@ -11,7 +11,6 @@ import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
 import PlaceRounded from '@mui/icons-material/PlaceRounded';
 import BetSummaryCard, { NewFightButton } from '@/components/dashboard/BetSummaryCard';
-import EventHeroCard from '@/components/dashboard/EventHeroCard';
 import TotalAssetCard from '@/components/dashboard/TotalAssetCard';
 import CreateRoundDialog from '@/components/rounds/CreateRoundDialog';
 import HistoryTable from '@/components/rounds/HistoryTable';
@@ -30,9 +29,12 @@ import { stashRound } from '@/utils/editRoundStore';
 import { formatMoney, plural, scrollToId, shortId } from '@/utils/format';
 import { REGION_LIST, REGIONS } from '@/utils/regions';
 
+// Oculto a la vista pero no a los lectores de pantalla
+const srOnly = { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' };
+
 /**
  * Vista principal (Readme §3.3): <Tabs> por región — República Dominicana y Cuba —
- * con el evento activo, el botón de apuesta, el banco (USD y CUP) y el historial de rondas paginado
+ * con el botón de apuesta, el banco (USD y CUP) y el historial de rondas paginado
  * (GET /api/rounds/history) desde donde se edita o se anula cada ronda.
  */
 export default function DashboardPage() {
@@ -186,8 +188,9 @@ export default function DashboardPage() {
               direction="row"
               sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 2 }}
             >
-              <Typography variant="h4" component="h1">
-                Eventos Activos
+              {/* Sin título a la vista, el panel sería la única pantalla sin <h1> para los lectores de pantalla */}
+              <Typography variant="h4" component="h1" sx={srOnly}>
+                Panel del operador
               </Typography>
 
               <Tabs
@@ -234,7 +237,6 @@ export default function DashboardPage() {
               </Tabs>
             </Stack>
 
-            <EventHeroCard region={region} />
             {/* Sin columna derecha al lado, el botón de la tarjeta quedaría debajo de todo el historial */}
             <NewFightButton onClick={openCreate} sx={{ display: { lg: 'none' } }} />
           </Stack>

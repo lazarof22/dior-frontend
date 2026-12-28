@@ -3,7 +3,7 @@ import { alpha, styled } from '@mui/material/styles';
 
 /**
  * Tarjeta de "vidrio" oscuro: la base visual de todos los paneles de la imagen
- * (sidebar, evento, tarjetas de la derecha, tabla). Úsala con elevation={0}.
+ * (sidebar, tarjetas de la derecha, tabla). Úsala con elevation={0}.
  */
 const GlassCard = styled(Paper, { name: 'DiorGlassCard' })(({ theme }) => ({
   position: 'relative',

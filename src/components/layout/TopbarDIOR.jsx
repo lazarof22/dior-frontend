@@ -47,6 +47,19 @@ const glassPill = {
   backdropFilter: 'blur(14px)',
 };
 
+const figureSx = { fontSize: { xs: 13.5, sm: 17 }, fontWeight: 800, lineHeight: 1.25, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
+
+/** Raya entre el USD y el CUP: va a media separación (columnGap 20 px) a la izquierda del CUP. */
+const figureDivider = {
+  content: '""',
+  position: 'absolute',
+  left: '-10px',
+  top: '4px',
+  bottom: '4px',
+  width: '1px',
+  backgroundColor: alpha(colors.mint, 0.4),
+};
+
 /**
  * Barra superior persistente (Readme §3.2):
  *  - logotipo DIOR a la izquierda (+ botón "Agregar apostador")
@@ -102,7 +115,16 @@ export default function TopbarDIOR({ onMenu, showMenuButton = false, onAddBettor
               <AddRounded sx={{ fontSize: 18 }} />
             </Box>
           }
-          sx={{ height: 46, pl: { xs: 1.75, sm: 3 }, pr: { xs: 1, sm: 1.5 }, order: { xs: 12, lg: 0 }, '& .MuiButton-endIcon': { ml: { xs: 0.75, sm: 1 } } }}
+          sx={{
+            height: 46,
+            flexShrink: 0,
+            whiteSpace: 'nowrap',
+            ml: { xs: 'auto', lg: 0 }, // si no cabe junto al banco y baja a su propia fila, queda a la derecha
+            pl: { xs: 1.75, sm: 3 },
+            pr: { xs: 1, sm: 1.5 },
+            order: { xs: 12, lg: 0 },
+            '& .MuiButton-endIcon': { ml: { xs: 0.75, sm: 1 } },
+          }}
         >
           <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>Agregar apostador</Box>
           <Box component="span" sx={{ display: { sm: 'none' } }}>Agregar</Box>
@@ -118,11 +140,15 @@ export default function TopbarDIOR({ onMenu, showMenuButton = false, onAddBettor
           sx={{
             ...glassPill,
             gap: 1.5,
+            // Con saldos grandes los importes no caben en una línea: la píldora crece en alto en vez de sacarlos de su caja
+            height: 'auto',
+            minHeight: 46,
+            py: 0.5,
             pl: { xs: 1.75, sm: 2 },
             pr: { xs: 1.5, sm: 2.5 },
             order: { xs: 11, lg: 0 },
+            // Sin `minWidth: 0` (mínimo = el importe más largo): la píldora ya no se encoge hasta que el texto se salga
             flex: { xs: '1 1 60%', lg: 'none' },
-            minWidth: 0,
             backgroundColor: alpha(colors.mint, 0.1),
             border: `1px solid ${alpha(colors.mint, 0.55)}`,
             boxShadow: `0 0 0 4px ${alpha(colors.mint, 0.06)}, 0 12px 32px -14px ${alpha(colors.mint, 0.6)}`,
@@ -153,13 +179,13 @@ export default function TopbarDIOR({ onMenu, showMenuButton = false, onAddBettor
             >
               {BANK_LABEL}
             </Typography>
-            {/* Dos contadores: USD y CUP */}
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
-              <Typography sx={{ fontSize: { xs: 13.5, sm: 17 }, fontWeight: 800, lineHeight: 1.25, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+            {/* Dos contadores: USD y CUP. Si no caben en una línea, el CUP baja debajo del USD y el separador
+                (que cuelga a la izquierda del CUP, fuera de la caja) queda recortado y desaparece solo. */}
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 2.5, overflow: 'hidden' }}>
+              <Typography sx={figureSx}>
                 {waiting ? <Skeleton width={72} sx={{ display: 'inline-block' }} /> : formatMoney(balances?.USD ?? 0)}
               </Typography>
-              <Box component="span" aria-hidden sx={{ width: '1px', alignSelf: 'stretch', my: 0.5, backgroundColor: alpha(colors.mint, 0.4) }} />
-              <Typography sx={{ fontSize: { xs: 13.5, sm: 17 }, fontWeight: 800, lineHeight: 1.25, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+              <Typography sx={{ ...figureSx, position: 'relative', '&::before': figureDivider }}>
                 {waiting ? <Skeleton width={84} sx={{ display: 'inline-block' }} /> : formatMoney(balances?.CUP ?? 0, 'CUP')}
               </Typography>
             </Box>
