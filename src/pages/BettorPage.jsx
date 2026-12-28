@@ -4,12 +4,14 @@ import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
+import Collapse from '@mui/material/Collapse';
 import Skeleton from '@mui/material/Skeleton';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
 import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded';
 import EditRounded from '@mui/icons-material/EditRounded';
+import KeyboardArrowDownRounded from '@mui/icons-material/KeyboardArrowDownRounded';
 import GlassCard from '@/components/common/GlassCard';
 import { SideDot } from '@/components/common/SideSelector';
 import { getErrorMessage } from '@/api/axiosClient';
@@ -21,28 +23,30 @@ import { DEFAULT_REGION, REGIONS } from '@/utils/regions';
 
 const PAGE = 20;
 
+/** La semana en curso manda (es lo que dice el mensaje); hoy y el total van más chicos, debajo. */
 function BalanceCard({ currency, balance }) {
-  const figures = [
-    ['today', 'Hoy'],
-    ['week', 'Esta semana'],
-    ['total', 'Total'],
-  ];
+  const figure = (key, label, fontSize) => (
+    <Box sx={{ minWidth: 0 }}>
+      <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+        {label}
+      </Typography>
+      <Typography sx={{ fontSize, fontWeight: 800, color: netColor(balance[key]), fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>
+        {formatNet(balance[key], currency)}
+      </Typography>
+    </Box>
+  );
+  const secondary = { xs: '0.9375rem', sm: '1.0625rem' };
   return (
     <GlassCard elevation={0} component="section" aria-label={`Saldo en ${currency}`} data-testid={`balance-${currency}`} sx={{ p: { xs: 2, sm: 2.5 } }}>
       <Typography variant="overline" sx={{ color: 'text.secondary' }}>
         Saldo en {currency}
       </Typography>
-      <Box sx={{ mt: 0.5, display: 'grid', gap: 1.5, gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
-        {figures.map(([key, label]) => (
-          <Box key={key} sx={{ minWidth: 0 }}>
-            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-              {label}
-            </Typography>
-            <Typography sx={{ fontSize: { xs: '0.9375rem', sm: '1.125rem' }, fontWeight: 800, color: netColor(balance[key]), fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>
-              {formatNet(balance[key], currency)}
-            </Typography>
-          </Box>
-        ))}
+      <Box data-testid="balance-main" sx={{ mt: 0.5 }}>
+        {figure('week', 'Esta semana', { xs: '1.625rem', sm: '2rem' })}
+      </Box>
+      <Box sx={{ mt: 1.25, pt: 1, display: 'grid', gap: 1.5, gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', borderTop: `1px solid ${alpha('#FFFFFF', 0.08)}` }}>
+        {figure('today', 'Hoy', secondary)}
+        {figure('total', 'Total', secondary)}
       </Box>
     </GlassCard>
   );
@@ -79,13 +83,63 @@ function FightRow({ fight }) {
   );
 }
 
+/** Semanas cuyas peleas ya se borraron, plegadas: una línea por semana. El total de arriba ya las incluye. */
+function PreviousWeeks({ weeks }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <GlassCard elevation={0} component="section" aria-label="Semanas anteriores" sx={{ p: { xs: 1, sm: 1.5 } }}>
+      <Button
+        fullWidth
+        color="inherit"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        endIcon={<KeyboardArrowDownRounded sx={{ transition: 'transform .2s', transform: open ? 'rotate(180deg)' : 'none' }} />}
+        sx={{ justifyContent: 'space-between', fontWeight: 700 }}
+      >
+        Semanas anteriores ({weeks.length})
+      </Button>
+      <Collapse in={open} unmountOnExit>
+        <Box sx={{ px: 1, pb: 1 }}>
+          <Typography variant="body2" sx={{ mb: 1, color: 'text.secondary' }}>
+            Ya están incluidas en el total.
+          </Typography>
+          {weeks.map((week) => {
+            const moved = CURRENCIES.filter((code) => week[code] !== 0);
+            return (
+              <Stack
+                key={week.start}
+                direction="row"
+                useFlexGap
+                data-testid="week-row"
+                sx={{ alignItems: 'baseline', justifyContent: 'space-between', flexWrap: 'wrap', columnGap: 2, py: 0.75, borderTop: `1px solid ${alpha('#FFFFFF', 0.06)}` }}
+              >
+                <Typography variant="body2" sx={{ color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>
+                  {formatDay(week.start)} al {formatDay(week.end)}
+                </Typography>
+                <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', justifyContent: 'flex-end', columnGap: 1.5, ml: 'auto' }}>
+                  {(moved.length > 0 ? moved : [CURRENCIES[0]]).map((code) => (
+                    <Typography key={code} variant="body2" sx={{ fontWeight: 800, color: netColor(week[code]), fontVariantNumeric: 'tabular-nums' }}>
+                      {formatNet(week[code], code)}
+                    </Typography>
+                  ))}
+                </Stack>
+              </Stack>
+            );
+          })}
+        </Box>
+      </Collapse>
+    </GlassCard>
+  );
+}
+
 /**
- * Historial de un apostador (/apostadores/:id): saldo de hoy, de la semana (desde el lunes) y total, con USD y
- * CUP por separado, y sus peleas de la más nueva a la más vieja. Las anuladas no cuentan.
+ * Historial de un apostador (/apostadores/:id): la semana en curso (desde el lunes) primero, con hoy y el total, USD y
+ * CUP por separado; sus peleas de la más nueva a la más vieja y, plegadas al final, las semanas ya resumidas.
+ * Las anuladas no cuentan.
  */
 export default function BettorPage({ id }) {
   const { openBettor, agendaVersion } = useOutletContext();
-  const [data, setData] = useState(null); // { bettor, balances, fights, total }
+  const [data, setData] = useState(null); // { bettor, balances, fights, total, summarizedWeeks }
   const [error, setError] = useState(null);
   const [loadingMore, setLoadingMore] = useState(false);
 
@@ -170,7 +224,9 @@ export default function BettorPage({ id }) {
               Las anuladas no aparecen ni cuentan en el saldo.
             </Typography>
             {data.fights.length === 0 ? (
-              <Typography sx={{ py: 3, textAlign: 'center', color: 'text.secondary' }}>Todavía no tiene peleas.</Typography>
+              <Typography sx={{ py: 3, textAlign: 'center', color: 'text.secondary' }}>
+                {data.summarizedWeeks.length > 0 ? 'No tiene peleas de las últimas semanas.' : 'Todavía no tiene peleas.'}
+              </Typography>
             ) : (
               <Stack spacing={1}>
                 {data.fights.map((fight) => (
@@ -186,6 +242,8 @@ export default function BettorPage({ id }) {
               </Box>
             )}
           </GlassCard>
+
+          {data.summarizedWeeks.length > 0 && <PreviousWeeks weeks={data.summarizedWeeks} />}
         </>
       )}
     </Stack>

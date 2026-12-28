@@ -133,6 +133,9 @@ export const normalizeBettor = (bettor) => ({
   balances: bettor?.balances ? normalizeBalances(bettor.balances) : null, // solo viene en la lista de la agenda
 });
 
+/** Semana vieja de un apostador: sus peleas ya se borraron y queda lo que ganó o perdió en cada moneda. */
+export const normalizeWeek = (week) => ({ start: week?.weekStart ?? null, end: week?.weekEnd ?? null, USD: money(week?.USD), CUP: money(week?.CUP) });
+
 /** Pelea del historial de un apostador, con sus apuestas y lo que ganó o perdió (`net`). */
 export const normalizeBettorFight = (fight) => ({
   roundId: String(fight?.roundId ?? ''),

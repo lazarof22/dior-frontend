@@ -1,5 +1,5 @@
 import axiosClient from './axiosClient';
-import { normalizeBalances, normalizeBettor, normalizeBettorFight } from './normalizers';
+import { normalizeBalances, normalizeBettor, normalizeBettorFight, normalizeWeek } from './normalizers';
 import { toNumber } from '@/utils/format';
 
 /**
@@ -30,8 +30,9 @@ export async function updateBettor(id, patch) {
 }
 
 /**
- * GET /api/bettors/:id/history → { bettor, balances: { USD, CUP }, fights[], total }. Cada saldo es
- * { today, week, total } en su moneda; las peleas anuladas no cuentan.
+ * GET /api/bettors/:id/history → { bettor, balances: { USD, CUP }, fights[], total, summarizedWeeks[] }. Cada saldo es
+ * { today, week, total } en su moneda; las peleas anuladas no cuentan. `summarizedWeeks` son las semanas cuyas peleas ya
+ * se borraron ({ start, end, USD, CUP }): `total` ya las incluye. Un backend anterior no las manda.
  */
 export async function getBettorHistory(id, { limit = 20, offset = 0 } = {}) {
   const { data } = await axiosClient.get(`/api/bettors/${encodeURIComponent(id)}/history`, { params: { limit, offset } });
@@ -41,5 +42,6 @@ export async function getBettorHistory(id, { limit = 20, offset = 0 } = {}) {
     balances: normalizeBalances(data?.balances),
     fights,
     total: toNumber(data?.pagination?.total, fights.length),
+    summarizedWeeks: (data?.summarizedWeeks ?? []).map(normalizeWeek),
   };
 }

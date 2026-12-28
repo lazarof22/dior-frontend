@@ -48,8 +48,9 @@ Depurar en Chrome desde VS Code: con `npm run dev` en marcha, pulsa **F5** (conf
 - **Banco acumulado (5 %)** en vivo en la barra superior, en **USD y CUP**.
 - Pestañas **República Dominicana** y **Cuba** (cada una con su historial).
 - **Apostadores** (menú lateral): la agenda. **Agregar apostador** (barra superior), editar, buscar y desactivar. No puede haber
-  dos con el mismo nombre ni con el mismo teléfono. Cada fila dice cómo va hoy y en la semana. En **Ver historial**, o tocando su nombre en una pelea, se abre su **historial**: saldo de hoy, de la semana (desde el
-  lunes) y total, con USD y CUP por separado, y sus peleas.
+  dos con el mismo nombre ni con el mismo teléfono. Cada fila dice cómo va hoy y en la semana. En **Ver historial**, o tocando su nombre en una pelea, se abre su **historial**: la semana en curso (desde el
+  lunes) destacada, con hoy y el total, USD y CUP por separado, sus peleas y, plegadas al final, las **semanas anteriores** cuyas peleas ya se borraron
+  (una línea por semana; el total ya las incluye).
 - **Nueva pelea** → **pegar la lista de WhatsApp** (o cargar las filas a mano) → revisar → ganador → **Realizar Cálculos** →
   resultados y **texto exacto de cada mensaje** → **foto de la pelea** (una, o dos que se mandan unidas en una sola imagen) → **Distribuir**.
   Cada persona recibe un solo mensaje por pelea. Si alguien apostó en dólares, pregunta en qué moneda va su mensaje.
@@ -151,7 +152,7 @@ previa de los 3 mensajes de WhatsApp. El Readme **no define el JSON exacto**, as
 | --- | ---------------------------------- |
 | **Moneda de la ronda** | `calculate` y `distribute` envían `currency: "CUP"` o `"USD"` (en `distribute` va como un campo más del `multipart`). La respuesta puede devolver `currency`; si no, se usa la elegida. Una ronda del historial sin `currency` cuenta como **USD**. |
 | **Moneda de cada monto** | Cada jugada envía `amountBet` tal como se escribió y `amountCurrency: "USD"` o `"CUP"` (CUP solo en rondas en CUP). El backend convierte los dólares con `exchangeRate`, que solo se envía si hay alguno, y devuelve `rawAmount` + `amountCurrency` (lo escrito) y `amountBet` (monto real en la moneda de la ronda). **Requiere el backend con la migración `009_amount_currency`.** |
-| **Apostadores** | `GET` y `POST /api/bettors`, `PATCH /api/bettors/:id` y `GET /api/bettors/:id/history` (`src/api/bettors.api.js`). |
+| **Apostadores** | `GET` y `POST /api/bettors`, `PATCH /api/bettors/:id` y `GET /api/bettors/:id/history` (`src/api/bettors.api.js`). El historial puede traer `summarizedWeeks: [{ weekStart, weekEnd, USD, CUP }]` (semanas ya borradas, incluidas en `balances.total`); si no viene, se toma como vacío. |
 | **Nueva pelea** | `POST /api/rounds/parse-list` lee la lista pegada y `POST /api/rounds/preview` calcula y devuelve el texto de cada mensaje. Las jugadas llevan `bettorId`; `preview`, `distribute` y `PUT` aceptan `fightNumber`. |
 | **WhatsApp** | `GET /api/whatsapp/status` y `/outbox`, `POST /api/whatsapp/reconnect` y `/unlink`, `POST /api/rounds/:id/resend` y `PATCH /api/rounds/:id/entries/:entryId/phone`. Los códigos de `whatsappError` se traducen en `src/utils/whatsappErrors.js`. |
 | **Banco en CUP y USD** | `GET /api/bank/summary`: se lee `balances: { CUP, USD }`, o `totalBalance: { CUP, USD }`, o campos planos (`totalBalanceCUP`, `totalBalanceUSD`). Si solo llega un `totalBalance` numérico se toma como USD y el CUP queda en 0. |

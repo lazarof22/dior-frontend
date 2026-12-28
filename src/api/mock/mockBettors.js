@@ -22,6 +22,16 @@ function weekStart(date) {
   return day.toISOString().slice(0, 10);
 }
 
+const addDays = (date, days) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+/* El demo no borra peleas: estas semanas viejas hacen de resumen, como las que deja la limpieza del backend. */
+const SUMMARIES = { 'b-1': [[5, 65, -5000], [6, -40, 0]], 'b-2': [[5, -25, 12500]] }; // [hace cuántas semanas, USD, CUP]
+const summarizedWeeksOf = (id) =>
+  (SUMMARIES[id] ?? []).map(([ago, USD, CUP]) => {
+    const monday = addDays(weekStart(havanaDate()), -7 * ago);
+    return { weekStart: monday, weekEnd: addDays(monday, 6), USD, CUP };
+  });
+
 /* ───────────────────────── Agenda ───────────────────────── */
 
 export function listBettors({ search = '', includeInactive }) {
@@ -79,7 +89,7 @@ function balancesOf(id) {
   const balance = (currency) => ({
     today: total(currency, (round) => round.fightDate === today),
     week: total(currency, (round) => round.fightDate >= weekStart(today) && round.fightDate <= today),
-    total: total(currency, () => true),
+    total: round2(summarizedWeeksOf(id).reduce((sum, week) => sum + week[currency], total(currency, () => true))),
   });
   return { USD: balance('USD'), CUP: balance('CUP') };
 }
@@ -94,6 +104,7 @@ export function bettorHistory(id, { limit, offset }) {
   return {
     bettor,
     balances: balancesOf(id),
+    summarizedWeeks: summarizedWeeksOf(id),
     fights: rounds.slice(offset, offset + limit).map((round) => ({
       roundId: round.id,
       fightNumber: round.fightNumber,
@@ -115,8 +126,6 @@ export function bettorHistory(id, { limit, offset }) {
 }
 
 /* ───────────────────────── Peleas ───────────────────────── */
-
-const addDays = (date, days) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
 /**
  * Saldo del día y de la semana de cada apostador de la ronda, con todas sus peleas vigentes y en la moneda de su
