@@ -67,6 +67,8 @@ Depurar en Chrome desde VS Code: con `npm run dev` en marcha, pulsa **F5** (conf
 - **WhatsApp** (menú lateral): estado del teléfono que envía, código QR para vincularlo, reconectar, desvincular y cola de
   mensajes. En el demo la conexión y el QR son simulados.
 - En el detalle de una ronda del historial: **reenviar** los mensajes fallidos y **corregir el teléfono** de los que no salieron.
+- La foto de una pelea se guarda **un día**. Después, el historial dice que ya no se guarda y, al reenviar, corregir un teléfono o
+  confirmar una corrección, se pide otra vez: subirla, o **Seguir sin foto** y sale solo el texto. Si la subida falla no se envía nada.
 - Si el mismo teléfono apuesta a los dos lados, las dos filas muestran **"Se vira (Ambos bandos)"**.
 - Historial con búsqueda en todas las páginas (nombre, teléfono, número de pelea o fecha), filtros (Todas / Completadas / Canceladas), paginación y "Ver todo".
 - Notificaciones, menú del operador y diseño adaptable (móvil con menú lateral tipo *drawer*).
@@ -155,6 +157,7 @@ previa de los 3 mensajes de WhatsApp. El Readme **no define el JSON exacto**, as
 | **Apostadores** | `GET` y `POST /api/bettors`, `PATCH /api/bettors/:id` y `GET /api/bettors/:id/history` (`src/api/bettors.api.js`). El historial puede traer `summarizedWeeks: [{ weekStart, weekEnd, USD, CUP }]` (semanas ya borradas, incluidas en `balances.total`); si no viene, se toma como vacío. |
 | **Nueva pelea** | `POST /api/rounds/parse-list` lee la lista pegada y `POST /api/rounds/preview` calcula y devuelve el texto de cada mensaje. Las jugadas llevan `bettorId`; `preview`, `distribute` y `PUT` aceptan `fightNumber`. |
 | **WhatsApp** | `GET /api/whatsapp/status` y `/outbox`, `POST /api/whatsapp/reconnect` y `/unlink`, `POST /api/rounds/:id/resend` y `PATCH /api/rounds/:id/entries/:entryId/phone`. Los códigos de `whatsappError` se traducen en `src/utils/whatsappErrors.js`. |
+| **Foto vencida** | El backend devuelve `photoUrl: null`. `POST /api/rounds/:id/photo` (`multipart`, campo `photo`) la vuelve a subir sin enviar nada ni cambiar la `revision`; `409 PHOTO_NOT_EXPIRED` = ya hay una y se sigue. El envío se hace solo después. |
 | **Banco en CUP y USD** | `GET /api/bank/summary`: se lee `balances: { CUP, USD }`, o `totalBalance: { CUP, USD }`, o campos planos (`totalBalanceCUP`, `totalBalanceUSD`). Si solo llega un `totalBalance` numérico se toma como USD y el CUP queda en 0. |
 | **"Se vira (Ambos bandos)"** | El frontend lo detecta solo: mismo teléfono (se ignoran espacios, guiones y el prefijo de país) en lados opuestos. Si el backend marca la jugada (`virado: true`, `isVirado: true` o `status: "VIRADO"`) también se respeta. |
 | **Mensajes de WhatsApp** | El texto lo arma siempre el backend (`messages` en `preview`, `previews` en `edit/preview`) y el panel lo muestra tal cual. |
@@ -196,7 +199,7 @@ dior-frontend/
     ├── components/
     │   ├── layout/           # AppLayout · Sidebar · TopbarDIOR · ProtectedRoute
     │   ├── dashboard/        # BetSummaryCard · TotalAssetCard · AssetDonut
-    │   ├── rounds/           # CreateRoundPanel · CreateRoundDialog · RoundForm · PasteListBox · ResultsPreview · WhatsAppPreview · PhotoPair · PhotoDropzone · MessageCurrency · HistoryTable
+    │   ├── rounds/           # CreateRoundPanel · CreateRoundDialog · RoundForm · PasteListBox · ResultsPreview · WhatsAppPreview · PhotoPair · PhotoDropzone · ExpiredPhotoDialog · MessageCurrency · HistoryTable
     │   ├── bettors/          # BettorDialog · BettorField
     │   └── common/           # DiorLogo · GlassCard · SideSelector
     ├── hooks/                # useAgenda · useRegion · useRoundsHistory · useRoundsVolume · useDebounced…

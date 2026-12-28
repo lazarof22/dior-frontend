@@ -23,6 +23,7 @@ const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 const PENDING_MS = 15_000; // lo que tarda el demo en pasar un WhatsApp de "Pendiente" a "Enviado"
+const PHOTO_MS = DAY; // lo que dura la foto de una pelea sin mensajes en cola
 const AGENDA_SINCE = 12 * DAY; // las rondas de ejemplo más viejas no tienen apostadores asociados
 const bootTime = Date.now();
 const iso = (ms) => new Date(ms).toISOString();
@@ -346,12 +347,16 @@ const omit = (object, key) => {
   return rest;
 };
 
-/** La ronda tal como la responde la API: sin campos internos y con la URL de la foto de ejemplo. */
+/** Venció: pasó un día desde que se subió y no le queda ningún mensaje en cola. */
+export const photoExpired = (round) =>
+  Date.now() - Date.parse(round.photoAt ?? round.createdAt) > PHOTO_MS && !settlePending(round).entries.some((entry) => entry.whatsappStatus === 'PENDING');
+
+/** La ronda tal como la responde la API: sin campos internos y con la URL de la foto de ejemplo (null si venció). */
 export function presentRound(round) {
-  const settled = omit(settlePending(round), 'lastEditReason');
+  const settled = omit(omit(settlePending(round), 'lastEditReason'), 'photoAt');
   return {
     ...settled,
-    photoUrl: round.photoUrl ?? new URL(heroUrl, window.location.href).href,
+    photoUrl: photoExpired(round) ? null : (round.photoUrl ?? new URL(heroUrl, window.location.href).href),
     entries: settled.entries.map((entry) => omit(entry, 'queuedAt')),
   };
 }

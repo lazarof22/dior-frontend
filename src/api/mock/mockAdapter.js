@@ -7,6 +7,7 @@ import {
   havanaDate,
   MOCK_CREDENTIALS,
   MOCK_OPERATOR,
+  photoExpired,
   presentRound,
   recallIdempotency,
   rememberIdempotency,
@@ -36,6 +37,7 @@ import { normalizeRound } from '@/api/normalizers';
  *   DELETE /api/rounds/:id                 → anulación lógica con motivo opcional
  *   POST   /api/rounds/:id/edit/preview    → qué cambiaría (banco antes/después, mensajes a reenviar)
  *   PUT    /api/rounds/:id                 → editar con expectedRevision (409 REVISION_MISMATCH / PREVIEW_CHANGED / ROUND_VOIDED)
+ *   POST   /api/rounds/:id/photo           → volver a subir la foto vencida (409 PHOTO_NOT_EXPIRED / ROUND_VOIDED)
  *   POST   /api/rounds/:id/resend          → reencola los mensajes fallidos
  *   PATCH  /api/rounds/:id/entries/:entryId/phone → corrige el teléfono de una jugada que no se envió
  *   POST   /api/rounds/preview             → liquidación, número de pelea y texto de los mensajes
@@ -151,6 +153,18 @@ function checkPhoto(photo) {
   }
   if (!PHOTO_TYPES.includes(photo.type)) throw new ApiError(400, 'INVALID_UPLOAD', 'La foto debe ser JPG, PNG o WEBP.');
   if (photo.size > MAX_PHOTO_MB * 1024 * 1024) throw new ApiError(400, 'INVALID_UPLOAD', `La foto no puede superar los ${MAX_PHOTO_MB} MB.`);
+}
+
+/** Vuelve a subir la foto vencida: no envía nada ni cambia la revisión. */
+function restorePhoto(config, id) {
+  const round = getRound(id);
+  if (!round) throw notFound();
+  if (round.voidedAt) throw roundVoided();
+  const photo = config.data instanceof FormData ? config.data.get('photo') : null;
+  if (!photo) throw validationError('Falta el campo "photo".');
+  checkPhoto(photo);
+  if (!photoExpired(round)) throw new ApiError(409, 'PHOTO_NOT_EXPIRED', 'La ronda todavía tiene su foto.');
+  return [200, { round: presentRound(saveRound({ ...round, photoAt: new Date().toISOString() })) }];
 }
 
 function distribute(config) {
@@ -462,6 +476,8 @@ function route(config) {
     if (method === 'GET' && bettorPath[2]) return [200, bettorHistory(id, { limit: 20, offset: 0, ...config.params })];
   }
 
+  const photoPath = path.match(/^\/api\/rounds\/([^/]+)\/photo$/);
+  if (method === 'POST' && photoPath) return restorePhoto(config, decodeURIComponent(photoPath[1]));
   const resendPath = path.match(/^\/api\/rounds\/([^/]+)\/resend$/);
   if (method === 'POST' && resendPath) return resend(config, decodeURIComponent(resendPath[1]));
   const phonePath = path.match(/^\/api\/rounds\/([^/]+)\/entries\/([^/]+)\/phone$/);

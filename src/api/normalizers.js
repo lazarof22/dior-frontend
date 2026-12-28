@@ -100,6 +100,7 @@ export function normalizeRound(round) {
     voidedReason: round?.voidedReason ?? null,
     voided: Boolean(round?.voidedAt),
     photoUrl: round?.photoUrl ?? null,
+    photoExpired: round?.photoUrl === null, // el backend la manda null cuando venció; sin el campo no se sabe
     bettorsCount: settlement.operations.length,
   };
 }

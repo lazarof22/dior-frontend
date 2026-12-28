@@ -216,6 +216,20 @@ export async function findRound(id) {
   return null;
 }
 
+/**
+ * POST /api/rounds/:id/photo (multipart, campo `photo`): vuelve a subir la foto de una ronda cuya foto venció. No
+ * envía nada ni cambia la revisión. Errores: 404, 409 PHOTO_NOT_EXPIRED / ROUND_VOIDED, 400, 502. → ronda
+ */
+export async function uploadRoundPhoto(id, photo) {
+  const form = new FormData();
+  form.append('photo', photo);
+  const { data } = await axiosClient.post(`/api/rounds/${encodeURIComponent(id)}/photo`, form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 120_000,
+  });
+  return normalizeRound(data?.round);
+}
+
 /* ───────────────────────── Anular y editar ───────────────────────── */
 
 /**

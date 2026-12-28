@@ -1,0 +1,73 @@
+import { useState } from 'react';
+import Alert from '@mui/material/Alert';
+import Button from '@mui/material/Button';
+import Dialog from '@mui/material/Dialog';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+import DialogTitle from '@mui/material/DialogTitle';
+import Stack from '@mui/material/Stack';
+import Typography from '@mui/material/Typography';
+import PhotoPair from './PhotoPair';
+import { getErrorCode, getErrorMessage } from '@/api/axiosClient';
+import { uploadRoundPhoto } from '@/api/rounds.api';
+
+function PhotoQuestion({ open, question }) {
+  const [photo, setPhoto] = useState(null);
+  const [uploading, setUploading] = useState(false);
+  const [error, setError] = useState(null);
+
+  const upload = async () => {
+    setUploading(true);
+    setError(null);
+    try {
+      await uploadRoundPhoto(question.roundId, photo);
+    } catch (e) {
+      // 409 PHOTO_NOT_EXPIRED: ya hay una foto (otra subida llegó antes), se sigue con ella
+      if (getErrorCode(e) !== 'PHOTO_NOT_EXPIRED') {
+        setError(getErrorMessage(e, 'Error del servidor').replace(/\.$/, ''));
+        setUploading(false);
+        return;
+      }
+    }
+    question.answer(true, true);
+  };
+
+  const cancel = () => !uploading && question.answer(false);
+
+  return (
+    <Dialog open={open} onClose={cancel} fullWidth maxWidth="sm" aria-labelledby="expired-photo-title">
+      <DialogTitle id="expired-photo-title">La foto de esta pelea ya no se guarda</DialogTitle>
+      <DialogContent>
+        <Typography sx={{ mb: 2, color: 'text.secondary' }}>
+          Suba la foto otra vez para enviarla con el mensaje, o siga sin foto: se enviará solo el texto.
+        </Typography>
+        <PhotoPair onChange={setPhoto} disabled={uploading} />
+        {error && (
+          <Alert severity="error" sx={{ mt: 2 }}>
+            No se pudo subir la foto y no se envió nada. {error}. Puede reintentar o seguir sin foto.
+          </Alert>
+        )}
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2.5 }}>
+        <Stack direction={{ xs: 'column-reverse', sm: 'row' }} spacing={1} sx={{ width: { xs: '100%', sm: 'auto' } }}>
+          <Button color="inherit" onClick={cancel} disabled={uploading}>
+            Cancelar
+          </Button>
+          <Button variant="outlined" onClick={() => question.answer(true)} disabled={uploading}>
+            Seguir sin foto
+          </Button>
+          <Button variant="contained" onClick={upload} loading={uploading} disabled={!photo}>
+            Subir foto y enviar
+          </Button>
+        </Stack>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+/** Pide otra vez la foto vencida antes de un envío. `question` viene de `useExpiredPhoto`. */
+export default function ExpiredPhotoDialog({ question }) {
+  const [shown, setShown] = useState(question); // se conserva mientras el diálogo se cierra
+  if (question && question !== shown) setShown(question);
+  return shown && <PhotoQuestion key={shown.key} open={question === shown} question={shown} />;
+}

@@ -10,6 +10,8 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import EditRounded from '@mui/icons-material/EditRounded';
 import PhoneField from '@/components/common/PhoneField';
+import ExpiredPhotoDialog from './ExpiredPhotoDialog';
+import useExpiredPhoto from './useExpiredPhoto';
 import { getErrorCode, getErrorMessage, getErrorStatus } from '@/api/axiosClient';
 import { correctEntryPhone } from '@/api/rounds.api';
 import { colors } from '@/theme/palette';
@@ -30,6 +32,7 @@ function PhoneForm({ round, entry, onClose, onFixed }) {
   const [saved, setSaved] = useState(() => composePhone(phone)); // último número que guardó el servidor
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null); // { severity, message }
+  const photo = useExpiredPhoto();
 
   const typed = composePhone(phone);
   const problem = phoneError(phone);
@@ -40,6 +43,10 @@ function PhoneForm({ round, entry, onClose, onFixed }) {
     if (busy || problem || typed === saved) return;
     setBusy(true);
     setNotice(null);
+    if (!(await photo.ask(round))) {
+      setBusy(false);
+      return;
+    }
     try {
       const { sendable } = await correctEntryPhone(round.id, entry.id, typed);
       setSaved(typed);
@@ -99,6 +106,7 @@ function PhoneForm({ round, entry, onClose, onFixed }) {
           Guardar y enviar
         </Button>
       </DialogActions>
+      <ExpiredPhotoDialog question={photo.question} />
     </Box>
   );
 }

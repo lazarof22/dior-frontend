@@ -161,6 +161,11 @@ function RoundDetails({ round, region, onEdit, onVoid, onResend, onFixPhone }) {
             Ver foto de la apuesta
           </Link>
         )}
+        {round.photoExpired && (
+          <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+            La foto ya no se guarda
+          </Typography>
+        )}
       </Stack>
 
       {round.voided && (

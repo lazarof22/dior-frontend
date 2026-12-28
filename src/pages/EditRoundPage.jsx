@@ -15,6 +15,8 @@ import RefreshRounded from '@mui/icons-material/RefreshRounded';
 import VisibilityRounded from '@mui/icons-material/VisibilityRounded';
 import GlassCard from '@/components/common/GlassCard';
 import EditPreviewPanel from '@/components/rounds/EditPreviewPanel';
+import ExpiredPhotoDialog from '@/components/rounds/ExpiredPhotoDialog';
+import useExpiredPhoto from '@/components/rounds/useExpiredPhoto';
 import { MessageCurrencyDialog, MessageCurrencyPicker } from '@/components/rounds/MessageCurrency';
 import RoundForm from '@/components/rounds/RoundForm';
 import { currencyLabel } from '@/components/rounds/SettlementView';
@@ -135,6 +137,7 @@ function EditorWorkspace({ round, onReload }) {
   const previewRef = useRef(null);
   const [updating, setUpdating] = useState(false);
   const messageCurrency = useMessageCurrency(choicesOf(round));
+  const photo = useExpiredPhoto();
   const [initial] = useState(() => toInitial(round)); // el editor solo la lee al montarse
   // Las rondas anteriores a la agenda no admiten apostadores asociados: se editan escribiendo nombre y teléfono
   const agenda = useAgenda(Boolean(round.fightDate));
@@ -174,6 +177,8 @@ function EditorWorkspace({ round, onReload }) {
     setConfirming(true);
     setSaveError(null);
     try {
+      // Solo si va a salir algún mensaje: con la foto vencida se pide otra (subirla no cambia la revisión)
+      if (preview.data.messages.resend.length > 0 && !(await photo.ask(round))) return;
       // expectedRevision = la revisión con la que se cargó esta pantalla: si otra pestaña editó antes, el servidor responde 409
       const result = await updateRound(round.id, { ...preview.request, previewToken: preview.data.previewToken, expectedRevision: round.revision, reason });
       clearStashedRound(round.id);
@@ -297,6 +302,7 @@ function EditorWorkspace({ round, onReload }) {
         </GlassCard>
       )}
       <MessageCurrencyDialog question={messageCurrency.question} />
+      <ExpiredPhotoDialog question={photo.question} />
     </Stack>
   );
 }

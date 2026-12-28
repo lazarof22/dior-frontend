@@ -16,6 +16,8 @@ import EditRounded from '@mui/icons-material/EditRounded';
 import ReplayRounded from '@mui/icons-material/ReplayRounded';
 import SwapHorizRounded from '@mui/icons-material/SwapHorizRounded';
 import { SideDot } from '@/components/common/SideSelector';
+import ExpiredPhotoDialog from './ExpiredPhotoDialog';
+import useExpiredPhoto from './useExpiredPhoto';
 import { BETTORS_PATH } from '@/config/app';
 import { colors } from '@/theme/palette';
 import { describeWhatsappError } from '@/utils/whatsappErrors';
@@ -78,7 +80,7 @@ export function whatsappSummary(operations) {
  * si se convirtió, los dólares que escribió el operador, resultado (GANÓ / PERDIÓ), formato del mensaje (Ganó / Perdió /
  * Se viró) y el estado del WhatsApp (Pendiente / Enviado / Falló / Sin WhatsApp) con su error si lo hubo.
  *
- * En una ronda vigente, `onResend(round, entryIds?)` reenvía un mensaje fallido (o todos, sin ids) y
+ * En una ronda vigente, `onResend(round, entryIds?)` reenvía un mensaje fallido (o todos, sin ids; si la foto venció, antes la pide) y
  * `onFixPhone(round, entry)` corrige el teléfono de una jugada cuyo mensaje todavía no salió.
  */
 export default function RoundEntries({ round, region, onResend, onFixPhone }) {
@@ -89,6 +91,7 @@ export default function RoundEntries({ round, region, onResend, onFixPhone }) {
   const visible = operations.slice(0, limit);
 
   const [resending, setResending] = useState(false);
+  const photo = useExpiredPhoto();
   const canResend = Boolean(onResend) && !round.voided;
   const canFix = Boolean(onFixPhone) && !round.voided;
   const failed = useMemo(() => countMessages(operations.filter((op) => whatsappState(op).key === 'FAILED')), [operations]);
@@ -96,7 +99,7 @@ export default function RoundEntries({ round, region, onResend, onFixPhone }) {
   const resend = async (...args) => {
     setResending(true);
     try {
-      await onResend(round, ...args);
+      if (await photo.ask(round)) await onResend(round, ...args);
     } finally {
       setResending(false);
     }
@@ -260,6 +263,7 @@ export default function RoundEntries({ round, region, onResend, onFixPhone }) {
           </Button>
         </Box>
       )}
+      <ExpiredPhotoDialog question={photo.question} />
     </Box>
   );
 }
