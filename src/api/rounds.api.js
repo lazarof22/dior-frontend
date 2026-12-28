@@ -295,7 +295,7 @@ export async function previewRoundEdit(id, request) {
  * → { round, bank, queued, messages }
  */
 export async function updateRound(id, { expectedRevision, reason, previewToken, ...request }) {
-  if (!Number.isInteger(expectedRevision)) throw new Error('Falta la revisión de la ronda (expectedRevision).');
+  if (!Number.isInteger(expectedRevision)) throw new Error('Falta la revisión de la ronda: recárgala.');
   const body = { ...toRoundBody(request), expectedRevision };
   const text = String(reason ?? '').trim();
   if (text) body.reason = text;

@@ -47,22 +47,40 @@ axiosClient.interceptors.response.use(
   },
 );
 
-/** Extrae un mensaje legible de cualquier error de axios. */
+/* Mensajes del backend que nombran piezas internas: se dicen como los conoce el operador. */
+const BY_CODE = {
+  STORAGE_UNAVAILABLE: 'No se pudo subir la foto: el almacenamiento de fotos no está disponible. Inténtalo de nuevo en unos minutos.',
+};
+const FIELDS = { amountBet: 'El monto', bettorName: 'El nombre', phone: 'El teléfono', exchangeRate: 'El tipo de cambio', reason: 'El motivo', entries: 'La ronda' };
+// HTML, nombres en camelCase o EN_MAYÚSCULAS, rutas y palabras en inglés del contrato
+const TECHNICAL = /<|\b[a-z]+[A-Z]\w*|\b[A-Z]+_[A-Z_]+\b|\/api\/|\b(entries|phone|name|reason|currency|search|password|user|JSON|header|charset|Content-Encoding|multipart|Cuerpo|cuerpo|Parámetros)\b/;
+
+/** El mensaje del backend sin nombres de campo, o null si aun así es demasiado técnico para mostrarlo. */
+function plainMessage(message) {
+  const text = String(message)
+    .replace(/^entries\[(\d+)\](: |\.)/, (_, index) => `Apuesta ${Number(index) + 1}: `)
+    .replace(/(^|: )(amountBet|bettorName|phone|exchangeRate|reason|entries)\b/, (_, before, field) => before + FIELDS[field])
+    .replace('para currency CUP', 'para una ronda en CUP');
+  // Lo que va entre «» lo escribió el operador, y «WhatsApp» no es un nombre de campo
+  return TECHNICAL.test(text.replace(/«[^»]*»|WhatsApp/g, '')) ? null : text;
+}
+
+/** El mensaje para el operador de cualquier error: nunca el texto técnico de axios, del navegador o de un intermediario. */
 export function getErrorMessage(error, fallback = 'Ocurrió un error inesperado.') {
   const data = error?.response?.data;
-  if (typeof data === 'string' && data.trim() && data.length < 200) return data;
   // El backend responde { error: { code, message } }: hay que leer el mensaje del objeto, no
-  // stringificarlo (antes salía "[object Object]").
+  // stringificarlo (antes salía "[object Object]"). Un texto suelto o una página no son suyos.
   const fromBody =
     data?.message ||
     (typeof data?.error === 'object' ? data.error?.message : data?.error) ||
     data?.detail;
-  if (fromBody) return String(fromBody);
+  if (fromBody) return plainMessage(fromBody) ?? BY_CODE[getErrorCode(error)] ?? fallback;
   if (error?.code === 'ERR_NETWORK') {
-    return 'No se pudo conectar con el servidor. Revisa VITE_API_URL y que el backend esté encendido.';
+    return 'No se pudo conectar con el servidor. Revisa tu conexión a internet e inténtalo de nuevo.';
   }
   if (error?.code === 'ECONNABORTED') return 'El servidor tardó demasiado en responder.';
-  return error?.message || fallback;
+  // Los avisos que lanza el propio panel (new Error) ya están escritos para el operador
+  return (error?.name === 'Error' && error.message) || fallback;
 }
 
 /** Código de error del backend (`{ error: { code, message } }`): VALIDATION_ERROR, REVISION_MISMATCH… */

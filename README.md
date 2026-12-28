@@ -120,7 +120,8 @@ El Readme define los endpoints pero **no el formato JSON exacto**, así que se a
 forma. **Si tu backend usa otros nombres, solo hay que tocar `src/api/auth.api.js` y `src/api/rounds.api.js`.**
 
 Todas las peticiones (salvo el login) envían `Authorization: Bearer <token>`. Si el backend responde **401**, la app
-cierra la sesión y vuelve al login. Los errores se muestran con el campo `message` de la respuesta.
+cierra la sesión y vuelve al login, donde avisa que la sesión terminó. Los errores se muestran con el campo `message` de la
+respuesta; si nombra piezas internas (campos, variables, rutas) o no viene, el panel dice el suyo (ver `getErrorMessage`).
 
 | Endpoint | Petición | Respuesta esperada (alias aceptados entre paréntesis) |
 | -------- | -------- | ----------------------------------------------------- |

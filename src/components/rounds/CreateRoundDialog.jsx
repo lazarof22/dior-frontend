@@ -25,8 +25,8 @@ import { abandonAttempt, beginAttempt, clearDraft, mayBeSaved } from '@/utils/fi
 import { formatMoney } from '@/utils/format';
 
 const NO_RESPONSE =
-  'No se recibió respuesta del servidor. Revisa tu conexión y que el backend esté encendido. Si la ronda ya se había creado, no pasa nada: ' +
-  'pulsa «Distribuir» otra vez y el backend reconocerá el reintento (no duplica la ronda ni repite los mensajes de WhatsApp).';
+  'No se recibió respuesta del servidor. Revisa tu conexión a internet. Si la ronda ya se había creado, no pasa nada: ' +
+  'pulsa «Distribuir» otra vez y se reconocerá el reintento (no se duplica la ronda ni se repiten los mensajes de WhatsApp).';
 const PREVIEW_CHANGED =
   'No se guardó nada: mientras revisabas se guardó otro cambio y los mensajes ya no eran los que viste. Aquí están los nuevos; revísalos y pulsa «Distribuir» otra vez.';
 const VOIDED_BEFORE = 'La pelea del intento anterior se guardó y después se anuló. Para guardar esta, pulsa «Distribuir» otra vez.';
