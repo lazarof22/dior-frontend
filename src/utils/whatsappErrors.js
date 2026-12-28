@@ -10,6 +10,7 @@ const TEXTS = {
   whatsapp_rejected: 'WhatsApp rechazó el mensaje.',
   whatsapp_rejected_463: 'WhatsApp restringió la cuenta que envía: espera antes de reenviar.',
   delivery_failed: 'No se pudo entregar el mensaje.',
+  pending_expired: 'Esperó 7 días sin poder enviarse: no se envió. Se puede reenviar.',
 };
 
 export function describeWhatsappError(error) {
