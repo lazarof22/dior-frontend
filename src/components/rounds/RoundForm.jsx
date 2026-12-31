@@ -411,6 +411,8 @@ export default function RoundForm({
   const doubtful = useMemo(() => doubtfulLines(rows), [rows]);
 
   const touch = () => onChange?.();
+  /** Gallo de ese lado, si la lista cargada los nombra. */
+  const roosterOf = (side) => listBox.read?.roosters?.[side === 'AZUL' ? 'up' : 'down'];
   // Se precarga el último cambio usado (solo ayuda: sigue siendo obligatorio y editable si hay dólares)
   const suggestRate = () => {
     if (!rate.trim()) setRate(readLastRate());
@@ -813,12 +815,17 @@ export default function RoundForm({
             {SIDE_KEYS.map((side) => (
               <MenuItem key={side} value={side} sx={{ gap: 1.25 }}>
                 <SideDot side={side} />
-                {side} · {region.sideLabels[side]}
+                {side} · {region.sideLabels[side]}{roosterOf(side) && ` · ${roosterOf(side)}`}
               </MenuItem>
             ))}
           </Select>
           {submitted && !winner && <FormHelperText>Elige el color ganador</FormHelperText>}
-          {winner && winnerFromList && <FormHelperText>Según la lista: confírmalo</FormHelperText>}
+          {winner && (winnerFromList || roosterOf(winner)) && (
+            <FormHelperText sx={{ overflowWrap: 'anywhere' }}>
+              {roosterOf(winner) && `Ganó ${roosterOf(winner)}. `}
+              {winnerFromList && 'Según la lista. Si está mal, cámbialo aquí: vale para todos.'}
+            </FormHelperText>
+          )}
         </FormControl>
 
         <Button

@@ -63,13 +63,34 @@ describe('pegar la lista de WhatsApp', () => {
     expect(row(1).getByText(koki.phone)).toBeTruthy();
     expect(row(2).getByLabelText('Monto').value).toBe('16');
     expect(screen.getByText('Línea 3: Koki 20/16 Mario')).toBeTruthy();
-    expect(screen.getByText('Según la lista: confírmalo')).toBeTruthy();
+    expect(screen.getByText(/Según la lista. Si está mal, cámbialo aquí/)).toBeTruthy();
   });
 
   it('dice qué gallo es cada lado cuando la lista los nombra', async () => {
     list = { ...LIST, roosters: { up: 'Tecate', down: 'Carpintero' } };
     await paste();
     expect(await screen.findByText('Gallos: Tecate arriba y Carpintero abajo.')).toBeTruthy();
+  });
+
+  it('si la lista dice mal quién ganó, se cambia una vez para toda la pelea', async () => {
+    const pair = (line) => ({ ...LIST.pairs[0], line });
+    list = { ...LIST, winnerColor: 'AZUL', roosters: { up: 'Tecate', down: 'Carpintero' }, pairs: [pair(2), pair(3), pair(4)] };
+    await paste();
+    await screen.findByText(/Ganó Tecate\. Según la lista/);
+    await user.click(button('Realizar Cálculos'));
+    await waitFor(() => expect(previews()).toHaveLength(1));
+
+    await user.click(screen.getByRole('combobox', { name: /Color ganador/ }));
+    await user.click(screen.getByRole('option', { name: /Carpintero/ }));
+    expect(screen.getByText('Ganó Carpintero.')).toBeTruthy();
+    expect(screen.queryByText(/Según la lista/)).toBeNull();
+    await user.click(button('Realizar Cálculos'));
+    await waitFor(() => expect(previews()).toHaveLength(2));
+
+    const [before, after] = previews();
+    expect([before.winnerColor, after.winnerColor]).toEqual(['AZUL', 'BLANCO']);
+    expect(after.entries).toHaveLength(6);
+    expect(after.entries).toEqual(before.entries); // nadie cambia de lado ni de monto
   });
 
   it('sin gallos en la lista no habla de ellos', async () => {
@@ -164,11 +185,11 @@ describe('pegar la lista de WhatsApp', () => {
   it('una lista nueva sin «Ganó» no conserva el ganador de la anterior', async () => {
     list = { ...LIST, pairs: [LIST.pairs[0]] };
     await paste();
-    await screen.findByText('Según la lista: confírmalo');
+    await screen.findByText(/Según la lista. Si está mal, cámbialo aquí/);
     list = { ...list, winnerColor: null };
     await user.click(button('Cambiar la lista'));
     await user.click(button('Leer lista'));
-    await waitFor(() => expect(screen.queryByText('Según la lista: confírmalo')).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/Según la lista. Si está mal, cámbialo aquí/)).toBeNull());
     await user.click(button('Realizar Cálculos'));
     expect(previews()).toHaveLength(0);
     expect(screen.getByText('Elige el color ganador')).toBeTruthy();
