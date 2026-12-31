@@ -1,4 +1,3 @@
-import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -9,7 +8,7 @@ import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { BankProvider } from '@/context/BankContext';
 import { NotificationsProvider } from '@/context/NotificationsContext';
 import EditRoundPage from '@/pages/EditRoundPage';
-import { phoneScreen, renderWithTheme } from './helpers';
+import { phoneScreen, renderWithTheme, turningScreen } from './helpers';
 
 /** «Editar pelea» en el teléfono: dos pasos (Revisar, Confirmar). Una prueba por regla (S11-S13). */
 
@@ -68,33 +67,6 @@ const previewOf = (body) => ({
   previewToken: server.token,
   fightNumberTaken: server.taken,
 });
-
-/** Ancho de pantalla que se puede cambiar, como al girar el teléfono. → { turn(narrow), restore() } */
-function turningScreen() {
-  const before = window.matchMedia;
-  let narrow = true;
-  const listeners = new Set();
-  window.matchMedia = (query) => ({
-    get matches() {
-      return narrow && /max-width/.test(query) && !/min-width/.test(query);
-    },
-    media: query,
-    addEventListener: (_, listener) => listeners.add(listener),
-    removeEventListener: (_, listener) => listeners.delete(listener),
-    addListener: (listener) => listeners.add(listener),
-    removeListener: (listener) => listeners.delete(listener),
-  });
-  return {
-    turn: (next) =>
-      act(() => {
-        narrow = next;
-        listeners.forEach((listener) => listener({}));
-      }),
-    restore: () => {
-      window.matchMedia = before;
-    },
-  };
-}
 
 const restoreScreen = [];
 beforeEach(() => {
@@ -462,5 +434,25 @@ describe('S11/S12 · girar y teléfonos que no sirven', () => {
     await review();
     await toConfirm();
     expect(screen.getByText(/Su teléfono no sirve: Mario/)).toBeTruthy();
+  });
+});
+
+describe('S12 · muchas correcciones', () => {
+  it('muestra seis y «Ver los 8» las muestra todas; sin texto lo dice en vez de mostrar un chat vacío', async () => {
+    const phones = Array.from({ length: 8 }, (_, i) => `+5353520${i}00`);
+    post.mockImplementation(async (url, body) => {
+      const data = previewOf(body);
+      return { data: { ...data, previews: [], messages: { ...data.messages, resend: phones.map((phone) => ({ phone, reasons: ['amounts_changed'] })) } } };
+    });
+    await review();
+    await toConfirm();
+    expect(screen.getAllByTestId('resend-item')).toHaveLength(6);
+    await user.click(screen.getByRole('button', { name: 'Ver los 8' }));
+    expect(screen.getAllByTestId('resend-item')).toHaveLength(8);
+    await user.click(screen.getByRole('button', { name: 'Ver menos' }));
+    expect(screen.getAllByTestId('resend-item')).toHaveLength(6);
+
+    await user.click(within(screen.getAllByTestId('resend-item')[0]).getByRole('button'));
+    expect(screen.getByText('No llegó el texto de este mensaje.')).toBeTruthy();
   });
 });

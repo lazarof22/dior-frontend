@@ -10,6 +10,7 @@ import { buildMessages, describeMessages } from '@/api/mock/mockMessages';
 import { normalizeRound } from '@/api/normalizers';
 import CreateRoundDialog from '@/components/rounds/CreateRoundDialog';
 import { WhatsappProvider } from '@/context/WhatsappContext';
+import { betLines } from '@/components/rounds/roundRows';
 import { REGIONS } from '@/utils/regions';
 import { phoneScreen, renderWithTheme, turningScreen } from './helpers';
 
@@ -710,5 +711,28 @@ describe('S7 · fotos que no se pudieron unir', () => {
     await user.click(review);
     expect(picker).not.toHaveBeenCalled();
     expect(sent()).toHaveLength(0);
+  });
+});
+
+describe('S5 · renglones', () => {
+  it('ninguna apuesta se pierde ni se repite, aunque la pareja quede del mismo lado, sola o entre filas a mano', () => {
+    const row = (id, sideKey, source) => ({ id, side: sideKey, source });
+    const rows = [row(1, 'AZUL', 'L1'), row(2, 'BLANCO', 'L1'), row(3, 'AZUL', 'L2'), row(4, 'AZUL', 'L2'), row(5, 'BLANCO', 'L3'), row(6, 'BLANCO'), row(7, 'BLANCO', 'L4'), row(8, 'AZUL', 'L4')];
+    expect(betLines(rows).map((line) => line.rows.map((item) => item?.id ?? null))).toEqual([[1, 2], [3, null], [4, null], [null, 5], [null, 6], [8, 7]]);
+  });
+});
+
+describe('S10 · reintento de una pelea que ya se había guardado', () => {
+  it('pregunta si es la misma y confirma con lo que quedó guardado, no con lo de la pantalla', async () => {
+    const stored = { id: 'r1', fightNumber: 7, region: 'CUBA', currency: 'CUP', winnerColor: 'BLANCO', bankProfit: 1234, totalMoved: 5000, entries: [{ id: 'e1', bettorId: 'kit', bettorName: 'Kit', phone: kit.phone, selectedColor: 'BLANCO', amountBet: 5000, status: 'WON' }] };
+    distribute = [() => ({ replayed: true, queued: 0, round: stored })];
+    open();
+    await calculate();
+    pickPhoto();
+    await user.click(button('Distribuir · 4 mensajes'));
+    await screen.findByTestId('already-saved');
+    await user.click(button('Es la misma'));
+    await screen.findByRole('heading', { name: 'Pelea 7 distribuida' });
+    expect(screen.getByText(/Ganó Carpintero · el banco suma 1,234\.00 CUP/)).toBeTruthy();
   });
 });

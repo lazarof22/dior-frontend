@@ -125,13 +125,17 @@ function Corrections({ messages, previews, operations, currency }) {
           <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: 'wrap', mb: 1.25 }}>
             <ReasonChips reasons={reading.reasons} />
           </Stack>
-          <ChatBackdrop>
-            <Stack spacing={1.5}>
-              {reading.bubbles.map((message) => (
-                <WhatsAppBubble key={message.key} message={message} />
-              ))}
-            </Stack>
-          </ChatBackdrop>
+          {reading.bubbles.length > 0 ? (
+            <ChatBackdrop>
+              <Stack spacing={1.5}>
+                {reading.bubbles.map((message) => (
+                  <WhatsAppBubble key={message.key} message={message} />
+                ))}
+              </Stack>
+            </ChatBackdrop>
+          ) : (
+            <Typography sx={{ color: 'text.secondary' }}>No llegó el texto de este mensaje.</Typography>
+          )}
         </BottomSheet>
       )}
     </Box>

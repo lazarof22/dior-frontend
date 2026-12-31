@@ -179,8 +179,11 @@ function EditorWorkspace({ round, onReload, onMaybeSaved }) {
 
   // En el teléfono, cada paso y cada aviso se ven desde arriba
   useEffect(() => {
-    if (compact && (moved || saveError)) topRef.current?.scrollIntoView?.({ block: 'start' });
-  }, [compact, moved, step, saveError]);
+    if (compact && moved) topRef.current?.scrollIntoView?.({ block: 'start' });
+  }, [compact, moved, step]);
+  useEffect(() => {
+    if (compact && saveError) topRef.current?.scrollIntoView?.({ block: 'start' });
+  }, [compact, saveError]);
 
   /** La ronda cambió después de un guardado sin respuesta: se traen los datos actuales y se avisa. */
   const showMaybeSaved = async () => {
@@ -216,6 +219,7 @@ function EditorWorkspace({ round, onReload, onMaybeSaved }) {
   const refreshPreview = async (pending, notice = null) => {
     const request = await pending;
     if (!request) return;
+    setChanged(true);
     setUpdating(true);
     setSaveError(null);
     try {
@@ -272,14 +276,8 @@ function EditorWorkspace({ round, onReload, onMaybeSaved }) {
     setSaveError(null);
   };
 
-  const chooseMessageCurrency = (person, currency) => {
-    setChanged(true);
-    refreshPreview(messageCurrency.choose(preview.request, person, currency));
-  };
-  const editMessageRate = () => {
-    setChanged(true);
-    refreshPreview(messageCurrency.editRate(preview.request));
-  };
+  const chooseMessageCurrency = (person, currency) => refreshPreview(messageCurrency.choose(preview.request, person, currency));
+  const editMessageRate = () => refreshPreview(messageCurrency.editRate(preview.request));
 
   const leave = () => navigate(historyOf(round.region));
   const handleClose = () => {
