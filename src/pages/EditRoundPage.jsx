@@ -13,11 +13,15 @@ import Typography from '@mui/material/Typography';
 import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded';
 import RefreshRounded from '@mui/icons-material/RefreshRounded';
 import VisibilityRounded from '@mui/icons-material/VisibilityRounded';
+import ConfirmDialog from '@/components/common/ConfirmDialog';
 import GlassCard from '@/components/common/GlassCard';
 import EditPreviewPanel from '@/components/rounds/EditPreviewPanel';
 import ExpiredPhotoDialog from '@/components/rounds/ExpiredPhotoDialog';
 import useExpiredPhoto from '@/components/rounds/useExpiredPhoto';
 import { MessageCurrencyDialog, MessageCurrencyPicker } from '@/components/rounds/MessageCurrency';
+import PhoneConfirmStep from '@/components/rounds/PhoneConfirmStep';
+import PhoneHeader from '@/components/rounds/PhoneHeader';
+import { TOUCH } from '@/components/rounds/phoneStyles';
 import RoundForm from '@/components/rounds/RoundForm';
 import { currencyLabel } from '@/components/rounds/SettlementView';
 import { findRound, previewRoundEdit, updateRound } from '@/api/rounds.api';
@@ -25,6 +29,7 @@ import { getErrorCode, getErrorMessage, getErrorStatus, hasNoResponse } from '@/
 import { useBank } from '@/context/BankContext';
 import useAgenda from '@/hooks/useAgenda';
 import useMessageCurrency from '@/hooks/useMessageCurrency';
+import usePhone from '@/hooks/usePhone';
 import { useNotifications } from '@/context/NotificationsContext';
 import { clearStashedRound, readStashedRound, stashRound } from '@/utils/editRoundStore';
 import { DEFAULT_CURRENCY } from '@/config/app';
@@ -39,6 +44,25 @@ const PREVIEW_CHANGED =
 const VOIDED_MESSAGE = 'La ronda ya está anulada.';
 const MAYBE_SAVED = 'No llegó la respuesta del intento anterior: puede que tu corrección ya esté guardada.';
 const UNCHECKED = 'No se pudo comprobar si la ronda cambió: estos datos pueden no ser los últimos. Revisa tu conexión y recarga la página.';
+
+const PHONE_STEPS = [
+  { id: 'review', label: 'Revisar' },
+  { id: 'send', label: 'Confirmar' },
+];
+/** La cabecera y el pie quedan fijos y llegan a los bordes de la pantalla (la página tiene 16 px de margen). */
+const PHONE_HEADER = { position: 'sticky', top: 0, zIndex: 3, mx: -2, backgroundColor: '#0E1A20' };
+const PHONE_FOOTER = { position: 'sticky', bottom: 0, zIndex: 3, mt: 'auto', mx: -2, mb: -2 };
+/** Lo que se enfoca o se trae a la vista no debe quedar tapado por la cabecera ni por el pie. */
+const PHONE_WORKSPACE = {
+  minHeight: '100dvh',
+  '& input, & textarea, & [role="radio"], & [data-testid="pending-list"]': { scrollMarginTop: 128, scrollMarginBottom: 180 },
+};
+const PHONE_CARD = { p: 0, overflow: 'visible', background: 'none', border: 0, borderRadius: 0, boxShadow: 'none', backdropFilter: 'none' };
+
+const titleOf = (round, id) => (round?.fightNumber ? `Editar pelea ${round.fightNumber}` : `Editar ronda #${shortId(id)}`);
+
+/** El historial de una región, de donde se llegó a editar. */
+const historyOf = (region) => ({ pathname: '/', search: `?region=${region}`, hash: '#historial' });
 
 /** Valores iniciales del editor a partir de la ronda: lo que escribió el operador y en qué moneda, no el monto convertido. */
 const toInitial = (round) => ({
@@ -94,14 +118,14 @@ function useEditableRound(id, routeRound) {
   return { ...state, reload };
 }
 
-function BackToHistory({ region }) {
+function BackToHistory({ region, touch }) {
   return (
     <Button
       component={RouterLink}
-      to={{ pathname: '/', search: `?region=${region}`, hash: '#historial' }}
+      to={historyOf(region)}
       startIcon={<ArrowBackRounded />}
       color="inherit"
-      sx={{ alignSelf: 'flex-start' }}
+      sx={{ alignSelf: 'flex-start', ...(touch && TOUCH) }}
     >
       Volver al historial
     </Button>
@@ -139,10 +163,24 @@ function EditorWorkspace({ round, onReload, onMaybeSaved }) {
   const messageCurrency = useMessageCurrency(choicesOf(round));
   const photo = useExpiredPhoto();
   const [initial] = useState(() => toInitial(round)); // el editor solo la lee al montarse
+  // En el teléfono son dos pasos (Revisar, Confirmar) sobre el mismo editor: girar la pantalla no pierde nada
+  const compact = usePhone();
+  const [footer, setFooter] = useState(null); // nodo del pie fijo del teléfono
+  const [moved, setMoved] = useState(false); // ya se cambió de paso: el foco va al título del nuevo
+  const [stale, setStale] = useState(false); // se cambió algo después de la vista previa
+  const [changed, setChanged] = useState(false); // salir perdería cambios
+  const [leaving, setLeaving] = useState(null); // teléfono: la pregunta antes de salir
+  const [reason, setReason] = useState(''); // en el teléfono se conserva al volver a Revisar
+  const topRef = useRef(null);
   // Las rondas anteriores a la agenda no admiten apostadores asociados: se editan escribiendo nombre y teléfono
   const agenda = useAgenda(Boolean(round.fightDate));
 
   const step = preview ? 1 : 0;
+
+  // En el teléfono, cada paso y cada aviso se ven desde arriba
+  useEffect(() => {
+    if (compact && (moved || saveError)) topRef.current?.scrollIntoView?.({ block: 'start' });
+  }, [compact, moved, step, saveError]);
 
   /** La ronda cambió después de un guardado sin respuesta: se traen los datos actuales y se avisa. */
   const showMaybeSaved = async () => {
@@ -163,7 +201,15 @@ function EditorWorkspace({ round, onReload, onMaybeSaved }) {
     const data = await previewRoundEdit(round.id, request);
     if (unansweredRef.current && changedElsewhere(data)) return showMaybeSaved();
     setPreview({ request, data });
+    setMoved(true);
+    setStale(false);
     setTimeout(() => previewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
+  };
+
+  /** En computadora el motivo se va con la vista previa, como siempre. */
+  const closePreview = () => {
+    setPreview(null);
+    if (!compact) setReason('');
   };
 
   /** Rehace la vista previa con otra moneda de mensaje; null = se canceló. */
@@ -182,7 +228,7 @@ function EditorWorkspace({ round, onReload, onMaybeSaved }) {
       // Si lo que cambió es esta misma ronda, volver a confirmar no serviría: hay que recargarla
       setSaveError(changedElsewhere(data) ? { kind: 'stale', message: STALE_MESSAGE } : notice);
     } catch (error) {
-      if (notice) setPreview(null); // los textos que se ven ya no valen
+      if (notice) closePreview(); // los textos que se ven ya no valen
       const problem = describeSaveError(error);
       setSaveError(notice ? { ...problem, message: `No se guardó nada, y no se pudieron traer los mensajes nuevos. ${problem.message}` } : problem);
     } finally {
@@ -221,6 +267,30 @@ function EditorWorkspace({ round, onReload, onMaybeSaved }) {
     }
   };
 
+  const backToForm = () => {
+    closePreview();
+    setSaveError(null);
+  };
+
+  const chooseMessageCurrency = (person, currency) => {
+    setChanged(true);
+    refreshPreview(messageCurrency.choose(preview.request, person, currency));
+  };
+  const editMessageRate = () => {
+    setChanged(true);
+    refreshPreview(messageCurrency.editRate(preview.request));
+  };
+
+  const leave = () => navigate(historyOf(round.region));
+  const handleClose = () => {
+    if (!changed && !reason) return leave();
+    setLeaving(
+      unansweredRef.current
+        ? 'El último intento quedó sin respuesta: puede que ya esté guardado. Revísalo en el historial antes de volver a cambiar algo.'
+        : 'Si sales ahora, se pierde lo que cambiaste.',
+    );
+  };
+
   const handleReload = async () => {
     setReloading(true);
     try {
@@ -238,7 +308,7 @@ function EditorWorkspace({ round, onReload, onMaybeSaved }) {
         severity="warning"
         data-testid="revision-mismatch"
         action={
-          <Button color="inherit" size="small" startIcon={<RefreshRounded />} onClick={handleReload} loading={reloading}>
+          <Button color="inherit" size="small" startIcon={<RefreshRounded />} onClick={handleReload} loading={reloading} sx={compact ? TOUCH : undefined}>
             Recargar ronda
           </Button>
         }
@@ -250,7 +320,7 @@ function EditorWorkspace({ round, onReload, onMaybeSaved }) {
         severity="error"
         data-testid="round-voided"
         action={
-          <Button component={RouterLink} to={{ pathname: '/', search: `?region=${round.region}`, hash: '#historial' }} color="inherit" size="small">
+          <Button component={RouterLink} to={historyOf(round.region)} color="inherit" size="small" sx={compact ? TOUCH : undefined}>
             Volver al historial
           </Button>
         }
@@ -261,25 +331,73 @@ function EditorWorkspace({ round, onReload, onMaybeSaved }) {
       <Alert severity="error">{saveError.message}</Alert>
     ));
 
+  const phone = compact
+    ? {
+        step: preview ? 'send' : 'review',
+        moved,
+        stale,
+        footer,
+        alert: alertNode && <Box sx={{ mb: 2 }}>{alertNode}</Box>,
+        submitLabel: 'Vista previa',
+        staleText: 'Cambiaste la pelea: vuelve a ver la vista previa.',
+        savedWinner: round.winner,
+        send: (form, { openWinner }) => (
+          <PhoneConfirmStep
+            form={form}
+            phone={{ moved, footer }}
+            openWinner={openWinner}
+            preview={preview}
+            fightNumber={preview.request.fightNumber ?? round.fightNumber}
+            confirming={confirming}
+            updating={updating}
+            alert={alertNode}
+            reason={reason}
+            onReason={setReason}
+            onChooseCurrency={chooseMessageCurrency}
+            onEditRate={editMessageRate}
+            onConfirm={handleConfirm}
+          />
+        ),
+      }
+    : undefined;
+
   return (
-    <Stack spacing={3}>
-      <Stepper activeStep={step} sx={{ px: { xs: 0, sm: 1 } }}>
-        <Step completed={step > 0}>
-          <StepLabel>Apuestas</StepLabel>
-        </Step>
-        <Step>
-          <StepLabel>Vista previa y confirmación</StepLabel>
-        </Step>
-      </Stepper>
+    <Stack ref={topRef} spacing={compact ? 2 : 3} useFlexGap={compact} sx={compact ? PHONE_WORKSPACE : undefined}>
+      {compact ? (
+        <PhoneHeader
+          titleId="edit-round-title"
+          titleComponent="h1"
+          title={titleOf(round, round.id)}
+          subtitle={[REGIONS[round.region]?.label, `Creada ${formatDateTime(round.date)}`, round.editedAt && `Editada ${formatDateTime(round.editedAt)}`].filter(Boolean).join(' · ')}
+          steps={PHONE_STEPS}
+          step={phone.step}
+          closeLabel="Volver al historial"
+          disabled={confirming || updating}
+          onBack={backToForm}
+          onClose={handleClose}
+          sx={PHONE_HEADER}
+        />
+      ) : (
+        <Stepper activeStep={step} sx={{ px: { xs: 0, sm: 1 } }}>
+          <Step completed={step > 0}>
+            <StepLabel>Apuestas</StepLabel>
+          </Step>
+          <Step>
+            <StepLabel>Vista previa y confirmación</StepLabel>
+          </Step>
+        </Stepper>
+      )}
 
       {/* El aviso de guardado también se ve en el paso 1 (p. ej. al volver a editar tras un 409) */}
-      {step === 0 && alertNode}
+      {!compact && step === 0 && alertNode}
 
       {/* El editor sigue montado (oculto) en el paso 2: al "Volver a editar" conserva todo lo escrito */}
       {/* overflow: clip recorta igual que hidden, pero deja que el pie del formulario se fije a la pantalla */}
-      <GlassCard elevation={0} sx={{ p: { xs: 2, sm: 3 }, overflow: 'clip', display: step === 0 ? 'block' : 'none' }}>
+      <GlassCard elevation={0} sx={compact ? PHONE_CARD : { p: { xs: 2, sm: 3 }, overflow: 'clip', display: step === 0 ? 'block' : 'none' }}>
         <RoundForm
           footerSx={{ bottom: 0, mx: { xs: -2, sm: -3 }, mb: { xs: -2, sm: -3 }, px: { xs: 2, sm: 3 } }}
+          phone={phone}
+          disabled={compact ? confirming || updating : undefined}
           region={region}
           onRegionChange={setRegionCode}
           initial={initial}
@@ -291,37 +409,43 @@ function EditorWorkspace({ round, onReload, onMaybeSaved }) {
           describeError={(error) => describeSaveError(error).message}
           onSubmit={handlePreview}
           onChange={() => {
-            setPreview(null);
-            setSaveError(null);
+            setChanged(true);
+            if (preview) setStale(true);
+            backToForm();
           }}
         />
       </GlassCard>
 
-      {preview && (
+      {!compact && preview && (
         <GlassCard ref={previewRef} elevation={0} sx={{ p: { xs: 2, sm: 3 }, scrollMarginTop: 16 }}>
           <EditPreviewPanel
             preview={preview.data}
             fightNumber={preview.request.fightNumber ?? round.fightNumber}
             region={region}
+            reason={reason}
+            onReason={setReason}
             confirming={confirming}
             updating={updating}
             messageCurrency={
-              <MessageCurrencyPicker
-                request={preview.request}
-                disabled={confirming || updating}
-                onChoose={(person, currency) => refreshPreview(messageCurrency.choose(preview.request, person, currency))}
-                onEditRate={() => refreshPreview(messageCurrency.editRate(preview.request))}
-              />
+              <MessageCurrencyPicker request={preview.request} disabled={confirming || updating} onChoose={chooseMessageCurrency} onEditRate={editMessageRate} />
             }
             alert={alertNode}
-            onBack={() => {
-              setPreview(null);
-              setSaveError(null);
-            }}
+            onBack={backToForm}
             onConfirm={handleConfirm}
           />
         </GlassCard>
       )}
+      {compact && <Box ref={setFooter} sx={PHONE_FOOTER} />}
+      <ConfirmDialog
+        open={Boolean(leaving)}
+        title="¿Salir sin guardar los cambios?"
+        confirmLabel="Salir"
+        cancelLabel="Seguir editando"
+        onConfirm={leave}
+        onCancel={() => setLeaving(null)}
+      >
+        {leaving}
+      </ConfirmDialog>
       <MessageCurrencyDialog question={messageCurrency.question} />
       <ExpiredPhotoDialog question={photo.question} />
     </Stack>
@@ -334,32 +458,42 @@ function EditorWorkspace({ round, onReload, onMaybeSaved }) {
  *      apostadores, con agregar y quitar) → "Vista previa" (POST …/edit/preview, no guarda nada);
  *   2. la vista previa (banco antes → después, a quién se reenvía WhatsApp y por qué) y la confirmación
  *      explícita → "Confirmar edición" (PUT con `expectedRevision`).
+ * En el teléfono son los mismos dos pasos, «Revisar» y «Confirmar», con la cabecera y el pie fijos.
  */
 export default function EditRoundPage({ id }) {
   const location = useLocation();
   const { status, round, version, message, unchecked, reload } = useEditableRound(id, location.state?.round);
   const [maybeSaved, setMaybeSaved] = useState(null); // queda aquí porque recargar vuelve a montar el editor
   const backRegion = round?.region ?? DEFAULT_REGION;
+  const compact = usePhone();
+  const editing = status === 'ready' && !round.voided;
+  const ownHeader = compact && editing; // el editor del teléfono trae su cabecera
+  const maybeSavedRef = useRef(null);
+  useEffect(() => {
+    if (compact && maybeSaved) maybeSavedRef.current?.scrollIntoView?.({ block: 'start' });
+  }, [compact, maybeSaved]);
 
   return (
     <Stack spacing={3} sx={{ maxWidth: 1040, minWidth: 0 }}>
-      <BackToHistory region={backRegion} />
+      {!ownHeader && <BackToHistory region={backRegion} touch={compact} />}
 
-      <Box component="header">
-        <Typography variant="overline" sx={{ display: 'block', color: 'primary.main' }}>
-          {REGIONS[round?.region]?.label ?? 'Ronda'}
-        </Typography>
-        <Typography variant="h4" component="h1">
-          {round?.fightNumber ? `Editar pelea ${round.fightNumber}` : `Editar ronda #${shortId(id)}`}
-        </Typography>
-        {round && (
-          <Stack direction="row" spacing={1} useFlexGap sx={{ mt: 1.25, flexWrap: 'wrap' }}>
-            <Chip size="small" variant="outlined" label={`Moneda: ${currencyLabel(round)}`} />
-            <Chip size="small" variant="outlined" label={`Creada ${formatDateTime(round.date)}`} />
-            {round.editedAt && <Chip size="small" color="warning" variant="outlined" label={`Editada ${formatDateTime(round.editedAt)}`} />}
-          </Stack>
-        )}
-      </Box>
+      {!ownHeader && (
+        <Box component="header">
+          <Typography variant="overline" sx={{ display: 'block', color: 'primary.main' }}>
+            {REGIONS[round?.region]?.label ?? 'Ronda'}
+          </Typography>
+          <Typography variant="h4" component="h1">
+            {titleOf(round, id)}
+          </Typography>
+          {round && (
+            <Stack direction="row" spacing={1} useFlexGap sx={{ mt: 1.25, flexWrap: 'wrap' }}>
+              <Chip size="small" variant="outlined" label={`Moneda: ${currencyLabel(round)}`} />
+              <Chip size="small" variant="outlined" label={`Creada ${formatDateTime(round.date)}`} />
+              {round.editedAt && <Chip size="small" color="warning" variant="outlined" label={`Editada ${formatDateTime(round.editedAt)}`} />}
+            </Stack>
+          )}
+        </Box>
+      )}
 
       {status === 'loading' && (
         <GlassCard elevation={0} sx={{ p: 3 }}>
@@ -387,12 +521,12 @@ export default function EditRoundPage({ id }) {
       {unchecked && <Alert severity="warning">{UNCHECKED}</Alert>}
 
       {maybeSaved && (
-        <Alert severity="warning" data-testid="maybe-saved">
+        <Alert ref={maybeSavedRef} severity="warning" data-testid="maybe-saved">
           {maybeSaved}
         </Alert>
       )}
 
-      {status === 'ready' && !round.voided && <EditorWorkspace key={version} round={round} onReload={reload} onMaybeSaved={setMaybeSaved} />}
+      {editing && <EditorWorkspace key={version} round={round} onReload={reload} onMaybeSaved={setMaybeSaved} />}
     </Stack>
   );
 }

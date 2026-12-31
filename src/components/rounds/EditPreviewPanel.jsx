@@ -24,7 +24,7 @@ import { reasonLabel } from '@/utils/whatsappMessages';
 const RESEND_STEP = 10; // teléfonos que se pintan de una vez
 
 /** Banco antes → después de la edición, una fila por moneda (nunca se suman entre sí). */
-function BankImpact({ bank }) {
+export function BankImpact({ bank }) {
   // delta = después − antes (es lo mismo que informa `bank.delta`; así no depende de su forma)
   const rows = CURRENCIES.map((code) => {
     const before = bank.before.balances[code];
@@ -96,13 +96,75 @@ function BankImpact({ bank }) {
   );
 }
 
+/** El texto exacto de las correcciones que van a ese teléfono. */
+export const bubblesFor = (previews, phone) => previews.filter((message) => samePhone(message.phone, phone));
+
+/** «2 teléfonos reciben corrección (2 mensajes) · 1 teléfono queda igual» */
+export function EditCounts({ messages: { resend, unchanged, removed }, previews }) {
+  const totalBubbles = resend.reduce((total, item) => total + bubblesFor(previews, item.phone).length, 0);
+  return (
+    <>
+      {plural(resend.length, 'teléfono recibe', 'teléfonos reciben')} corrección
+      {totalBubbles > 0 ? ` (${plural(totalBubbles, 'mensaje', 'mensajes')})` : ''} · {plural(unchanged, 'teléfono queda', 'teléfonos quedan')} igual
+      {removed.length > 0 ? ` · ${plural(removed.length, 'teléfono sale', 'teléfonos salen')} de la ronda` : ''}
+    </>
+  );
+}
+
+/** Por qué se le reenvía a un teléfono. */
+export function ReasonChips({ reasons }) {
+  return (
+    <>
+      {reasons.length === 0 && <Chip size="small" variant="outlined" label="Cambió su mensaje" />}
+      {reasons.map((reason) => (
+        <Chip key={reason} size="small" color="warning" variant="outlined" label={reasonLabel(reason)} data-reason={reason} />
+      ))}
+    </>
+  );
+}
+
+export function UnchangedCount({ unchanged }) {
+  return (
+    <Typography variant="body2" data-testid="unchanged-count" sx={{ mt: 1.5, color: 'text.secondary' }}>
+      <CheckCircleRounded sx={{ fontSize: 16, mr: 0.75, verticalAlign: 'text-bottom', color: 'success.main' }} />
+      <strong>{unchanged}</strong> {unchanged === 1 ? 'teléfono no cambia y no recibirá nada' : 'teléfonos no cambian y no recibirán nada'}.
+    </Typography>
+  );
+}
+
+/** Quienes salen de la ronda. */
+export function RemovedList({ removed }) {
+  if (removed.length === 0) return null;
+  return (
+    <Box sx={{ mt: 2 }}>
+      <Typography variant="overline" component="h5" sx={{ display: 'block', color: colors.redSoft, lineHeight: 1.6 }}>
+        Salen de la ronda ({removed.length})
+      </Typography>
+      <Stack spacing={0.75} data-testid="removed-list">
+        {removed.map((item) => (
+          <Stack key={item.phone} direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+            <PersonRemoveRounded fontSize="small" sx={{ color: colors.redSoft }} />
+            <Typography sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{item.phone}</Typography>
+            {item.bettorNames.length > 0 && (
+              <Typography variant="body2" sx={{ color: 'text.secondary', minWidth: 0, overflowWrap: 'anywhere' }}>
+                {item.bettorNames.join(', ')}
+              </Typography>
+            )}
+          </Stack>
+        ))}
+      </Stack>
+      <Typography variant="caption" sx={{ display: 'block', mt: 0.75, color: 'text.secondary' }}>
+        No reciben ningún mensaje de corrección (ya recibieron el original).
+      </Typography>
+    </Box>
+  );
+}
+
 /** A quién se le reenvía (con el motivo de cada reenvío), cuántos teléfonos quedan igual y quién sale de la ronda. */
 function MessagesImpact({ messages, previews }) {
   const { resend, unchanged, removed } = messages;
   const [limit, setLimit] = useState(RESEND_STEP);
 
-  const bubblesFor = (phone) => previews.filter((message) => samePhone(message.phone, phone));
-  const totalBubbles = resend.reduce((total, item) => total + bubblesFor(item.phone).length, 0);
 
   return (
     <Box
@@ -117,9 +179,7 @@ function MessagesImpact({ messages, previews }) {
             Mensajes de WhatsApp
           </Typography>
           <Typography variant="caption" data-testid="edit-message-counts" role="status" sx={{ color: 'text.secondary' }}>
-            {plural(resend.length, 'teléfono recibe', 'teléfonos reciben')} corrección
-            {totalBubbles > 0 ? ` (${plural(totalBubbles, 'mensaje', 'mensajes')})` : ''} · {plural(unchanged, 'teléfono queda', 'teléfonos quedan')} igual
-            {removed.length > 0 ? ` · ${plural(removed.length, 'teléfono sale', 'teléfonos salen')} de la ronda` : ''}
+            <EditCounts messages={messages} previews={previews} />
           </Typography>
         </Box>
       </Stack>
@@ -135,7 +195,7 @@ function MessagesImpact({ messages, previews }) {
       ) : (
         <Stack spacing={1.5} sx={{ mb: 1 }}>
           {resend.slice(0, limit).map((item) => {
-            const bubbles = bubblesFor(item.phone);
+            const bubbles = bubblesFor(previews, item.phone);
             const names = [...new Set(bubbles.flatMap((message) => message.names))];
             return (
               <Box key={item.phone} data-testid="resend-item" sx={{ p: 1.5, borderRadius: '16px', backgroundColor: alpha('#FFFFFF', 0.03), border: `1px solid ${alpha(colors.mint, 0.2)}` }}>
@@ -148,10 +208,7 @@ function MessagesImpact({ messages, previews }) {
                   )}
                 </Stack>
                 <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: 'wrap', mb: bubbles.length ? 1.25 : 0 }}>
-                  {item.reasons.length === 0 && <Chip size="small" variant="outlined" label="Cambió su mensaje" />}
-                  {item.reasons.map((reason) => (
-                    <Chip key={reason} size="small" color="warning" variant="outlined" label={reasonLabel(reason)} data-reason={reason} />
-                  ))}
+                  <ReasonChips reasons={item.reasons} />
                 </Stack>
                 {bubbles.length > 0 && (
                   <ChatBackdrop>
@@ -176,35 +233,62 @@ function MessagesImpact({ messages, previews }) {
       )}
 
       {/* Sin cambios */}
-      <Typography variant="body2" data-testid="unchanged-count" sx={{ mt: 1.5, color: 'text.secondary' }}>
-        <CheckCircleRounded sx={{ fontSize: 16, mr: 0.75, verticalAlign: 'text-bottom', color: 'success.main' }} />
-        <strong>{unchanged}</strong> {unchanged === 1 ? 'teléfono no cambia y no recibirá nada' : 'teléfonos no cambian y no recibirán nada'}.
-      </Typography>
+      <UnchangedCount unchanged={unchanged} />
 
       {/* Quienes salen */}
-      {removed.length > 0 && (
-        <Box sx={{ mt: 2 }}>
-          <Typography variant="overline" component="h5" sx={{ display: 'block', color: colors.redSoft, lineHeight: 1.6 }}>
-            Salen de la ronda ({removed.length})
-          </Typography>
-          <Stack spacing={0.75} data-testid="removed-list">
-            {removed.map((item) => (
-              <Stack key={item.phone} direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                <PersonRemoveRounded fontSize="small" sx={{ color: colors.redSoft }} />
-                <Typography sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{item.phone}</Typography>
-                {item.bettorNames.length > 0 && (
-                  <Typography variant="body2" sx={{ color: 'text.secondary', minWidth: 0, overflowWrap: 'anywhere' }}>
-                    {item.bettorNames.join(', ')}
-                  </Typography>
-                )}
-              </Stack>
-            ))}
-          </Stack>
-          <Typography variant="caption" sx={{ display: 'block', mt: 0.75, color: 'text.secondary' }}>
-            No reciben ningún mensaje de corrección (ya recibieron el original).
-          </Typography>
-        </Box>
-      )}
+      <RemovedList removed={removed} />
+    </Box>
+  );
+}
+
+/** Lo confirmado vale para lo que se vio: si la vista previa cambia, hay que volver a marcarlo. → [confirmed, setConfirmed] */
+export function useConfirmation(preview) {
+  const [confirmed, setConfirmed] = useState(false);
+  const [seen, setSeen] = useState(preview);
+  if (seen !== preview) {
+    setSeen(preview);
+    setConfirmed(false);
+  }
+  return [confirmed, setConfirmed];
+}
+
+/** La casilla que habilita «Confirmar edición». */
+export function ConfirmationCheck({ checked, onChange, disabled, resend }) {
+  return (
+    <FormControlLabel
+      control={<Checkbox checked={checked} onChange={(event) => onChange(event.target.checked)} disabled={disabled} />}
+      label={
+        resend > 0
+          ? `Revisé los cambios y confirmo la edición: se reenviarán mensajes de corrección a ${plural(resend, 'teléfono', 'teléfonos')}.`
+          : 'Revisé los cambios y confirmo la edición.'
+      }
+      sx={{ alignItems: 'flex-start', m: 0, '& .MuiCheckbox-root': { pt: 0.5 } }}
+    />
+  );
+}
+
+export function ReasonField({ reason, onChange, disabled }) {
+  return (
+    // El contenedor deja espacio arriba: así la etiqueta flotante del campo no se recorta ni pisa el texto
+    <Box sx={{ pt: 2 }}>
+      <TextField
+        label="Motivo de la edición (opcional)"
+        placeholder="Ej.: se corrigió el monto de Ana"
+        value={reason}
+        onChange={(event) => onChange(event.target.value.slice(0, REASON_MAX))}
+        disabled={disabled}
+        fullWidth
+        slotProps={{
+          inputLabel: { shrink: true },
+          htmlInput: { maxLength: REASON_MAX, 'aria-describedby': 'edit-reason-helper' },
+        }}
+      />
+      <FormHelperText id="edit-reason-helper" component="div" sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, mx: 1.75 }}>
+        <span>Queda guardado con la ronda.</span>
+        <span data-testid="edit-reason-counter">
+          {reason.length}/{REASON_MAX}
+        </span>
+      </FormHelperText>
     </Box>
   );
 }
@@ -217,16 +301,11 @@ function MessagesImpact({ messages, previews }) {
  *
  * `messageCurrency` es el selector de moneda de los mensajes; `updating` = se está rehaciendo la vista previa.
  * `alert` es el aviso del intento de guardado (revisión vencida, ronda anulada, error del servidor).
+ * El motivo (`reason`) lo guarda quien lo usa: girar el teléfono cambia de vista y no debe perderlo.
+ * Es la vista de computadora; la del teléfono es `PhoneConfirmStep`, con las mismas piezas.
  */
-export default function EditPreviewPanel({ preview, fightNumber, region, messageCurrency, updating = false, confirming, alert, onBack, onConfirm }) {
-  const [confirmed, setConfirmed] = useState(false);
-  const [reason, setReason] = useState('');
-  // Lo confirmado vale para lo que se vio: si la vista previa cambia, hay que volver a marcarlo
-  const [seen, setSeen] = useState(preview);
-  if (seen !== preview) {
-    setSeen(preview);
-    setConfirmed(false);
-  }
+export default function EditPreviewPanel({ preview, fightNumber, region, messageCurrency, updating = false, confirming, alert, reason = '', onReason, onBack, onConfirm }) {
+  const [confirmed, setConfirmed] = useConfirmation(preview);
   const { settlement, bank, messages, previews } = preview;
 
   return (
@@ -254,37 +333,9 @@ export default function EditPreviewPanel({ preview, fightNumber, region, message
           border: `1px solid ${alpha(colors.amber, 0.35)}`,
         }}
       >
-        <FormControlLabel
-          control={<Checkbox checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} disabled={confirming || updating} />}
-          label={
-            messages.resend.length > 0
-              ? `Revisé los cambios y confirmo la edición: se reenviarán mensajes de corrección a ${plural(messages.resend.length, 'teléfono', 'teléfonos')}.`
-              : 'Revisé los cambios y confirmo la edición.'
-          }
-          sx={{ alignItems: 'flex-start', m: 0, '& .MuiCheckbox-root': { pt: 0.5 } }}
-        />
+        <ConfirmationCheck checked={confirmed} onChange={setConfirmed} disabled={confirming || updating} resend={messages.resend.length} />
 
-        {/* El contenedor deja espacio arriba: así la etiqueta flotante del campo no se recorta ni pisa el texto */}
-        <Box sx={{ pt: 2 }}>
-          <TextField
-            label="Motivo de la edición (opcional)"
-            placeholder="Ej.: se corrigió el monto de Ana"
-            value={reason}
-            onChange={(event) => setReason(event.target.value.slice(0, REASON_MAX))}
-            disabled={confirming}
-            fullWidth
-            slotProps={{
-              inputLabel: { shrink: true },
-              htmlInput: { maxLength: REASON_MAX, 'aria-describedby': 'edit-reason-helper' },
-            }}
-          />
-          <FormHelperText id="edit-reason-helper" component="div" sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, mx: 1.75 }}>
-            <span>Queda guardado con la ronda.</span>
-            <span data-testid="edit-reason-counter">
-              {reason.length}/{REASON_MAX}
-            </span>
-          </FormHelperText>
-        </Box>
+        <ReasonField reason={reason} onChange={onReason} disabled={confirming} />
 
         {alert && <Box sx={{ mt: 2 }}>{alert}</Box>}
 
