@@ -18,8 +18,9 @@ import { abandonAttempt, clearDraft, mayBeSaved, readDraft, saveDraft } from '@/
  * `onCalculated({ calculation, fightNumber, messages, request })` entrega el resultado al diálogo.
  * `onChange()` avisa que el formulario cambió → los resultados anteriores quedan obsoletos.
  * `onLoaded(boolean)` dice si hay algo cargado que se perdería al cerrar.
+ * `onStartOver()` avisa que se descartó el borrador. `phone` (ver `PhoneRoundForm`) pide la vista del teléfono.
  */
-export default function CreateRoundPanel({ region, disabled = false, prepare = async (request) => request, onCalculated, onChange, onLoaded }) {
+export default function CreateRoundPanel({ region, disabled = false, prepare = async (request) => request, onCalculated, onChange, onLoaded, onStartOver, phone }) {
   const agenda = useAgenda();
   const [draft, setDraft] = useState(() => readDraft(region.code));
   const [version, setVersion] = useState(0); // cada una es un formulario nuevo
@@ -38,6 +39,7 @@ export default function CreateRoundPanel({ region, disabled = false, prepare = a
     setDraft(null);
     setVersion((n) => n + 1);
     onChange?.();
+    onStartOver?.();
   };
 
   // Un cálculo que llega después de cerrar no debe aparecer sobre el formulario que se abra luego
@@ -56,7 +58,7 @@ export default function CreateRoundPanel({ region, disabled = false, prepare = a
           severity="info"
           variant="outlined"
           data-testid="draft-restored"
-          sx={{ mb: 2.5 }}
+          sx={{ mb: 2.5, ...(phone && { '& .MuiAlert-action .MuiButton-root': { minHeight: 44 } }) }}
           action={
             <Button color="inherit" size="small" onClick={startOver} disabled={disabled}>
               Empezar de cero
@@ -72,6 +74,7 @@ export default function CreateRoundPanel({ region, disabled = false, prepare = a
       <RoundForm
         key={version}
         region={region}
+        phone={phone}
         agenda={agenda}
         withList
         disabled={disabled}
@@ -79,11 +82,11 @@ export default function CreateRoundPanel({ region, disabled = false, prepare = a
         onDraft={handleDraft}
         onChange={onChange}
         describeError={(error) => getErrorMessage(error, 'No se pudo calcular la pelea.')}
-        onSubmit={async (typed) => {
+        onSubmit={async (typed, list) => {
           const request = await prepare(typed);
           if (!request) return;
           const result = await previewRound(request);
-          if (mounted.current) onCalculated?.({ ...result, request });
+          if (mounted.current) onCalculated?.({ ...result, request }, list);
         }}
       />
     </>

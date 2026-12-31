@@ -18,8 +18,9 @@ import { BANK_RATE, PHOTO_REQUIRED } from '@/config/app';
  * `notice` es una decisión pendiente: mientras esté, no se puede distribuir.
  * `messageCurrency` es el selector de moneda de los mensajes; `updating` = se están rehaciendo los textos.
  */
-export default function ResultsPreview({ calculation, fightNumber, fightNumberTaken = false, messages, region, messageCurrency, updating = false, onDistribute, distributing = false, error = null, notice = null }) {
-  const [photo, setPhoto] = useState(null);
+export default function ResultsPreview({ calculation, fightNumber, fightNumberTaken = false, messages, region, messageCurrency, pair, updating = false, onDistribute, distributing = false, error = null, notice = null }) {
+  const [chosen, setChosen] = useState(null);
+  const photo = pair ? pair.file : chosen;
   const messageCount = messages.length;
   const canDistribute = !distributing && !updating && !notice && (!PHOTO_REQUIRED || Boolean(photo));
 
@@ -48,7 +49,7 @@ export default function ResultsPreview({ calculation, fightNumber, fightNumberTa
 
       {/* Foto + distribuir */}
       <Box sx={{ mt: 3 }}>
-        <PhotoPair onChange={setPhoto} required={PHOTO_REQUIRED} disabled={distributing || Boolean(notice)} />
+        <PhotoPair onChange={setChosen} pair={pair} required={PHOTO_REQUIRED} disabled={distributing || Boolean(notice)} />
       </Box>
 
       {notice}

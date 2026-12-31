@@ -1,4 +1,3 @@
-import { useRef, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -10,44 +9,21 @@ import SwapVertRounded from '@mui/icons-material/SwapVertRounded';
 import PhotoDropzone from './PhotoDropzone';
 import useObjectUrl from '@/hooks/useObjectUrl';
 import { colors } from '@/theme/palette';
-import { joinPhotos } from '@/utils/photoPair';
+import usePhotoPair from './usePhotoPair';
 
 const PLACES = ['arriba', 'abajo'];
 
 /**
  * Las fotos de la pelea: una sola, o dos que se mandan juntas en una imagen (una arriba de la otra).
  * `onChange(file | null)` entrega siempre lo que se va a mandar; es null mientras se unen o si no se pudo.
+ * `pair` (de `usePhotoPair`) guarda lo elegido fuera: así no se pierde al salir de la pantalla. `compact` es la
+ * vista del teléfono.
  */
-export default function PhotoPair({ onChange, required = false, disabled = false }) {
-  const [photos, setPhotos] = useState([null, null]);
-  const [joined, setJoined] = useState(null);
-  const [joining, setJoining] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const turn = useRef(0); // solo vale la última elección: unir tarda y se puede cambiar mientras tanto
+export default function PhotoPair({ onChange, pair, required = false, disabled = false, compact = false }) {
+  const own = usePhotoPair(onChange);
+  const { photos, joined, joining, failed, choose } = pair ?? own;
   const joinedUrl = useObjectUrl(joined);
   const both = photos.every(Boolean);
-
-  const choose = async (next) => {
-    const current = ++turn.current;
-    const pair = next.every(Boolean);
-    setPhotos(next);
-    setJoined(null);
-    setFailed(false);
-    setJoining(pair);
-    onChange(pair ? null : (next.find(Boolean) ?? null));
-    if (!pair) return;
-
-    try {
-      const file = await joinPhotos(...next);
-      if (current !== turn.current) return;
-      setJoined(file);
-      onChange(file);
-    } catch {
-      if (current === turn.current) setFailed(true);
-    } finally {
-      if (current === turn.current) setJoining(false);
-    }
-  };
 
   return (
     <Box component="section" aria-label="Fotos de la pelea">
@@ -55,16 +31,17 @@ export default function PhotoPair({ onChange, required = false, disabled = false
         Foto de la pelea{required ? ' *' : ''}
       </Typography>
       <Typography variant="caption" sx={{ display: 'block', mb: 1.5, color: 'text.secondary' }}>
-        Con una alcanza. Si pones las dos, se mandan juntas en una sola imagen.
+        {compact ? 'Con una alcanza. Si pones las dos, van juntas en una sola imagen.' : 'Con una alcanza. Si pones las dos, se mandan juntas en una sola imagen.'}
       </Typography>
 
-      <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' } }}>
+      <Box sx={{ display: 'grid', gap: compact ? 1.25 : 1.5, gridTemplateColumns: compact ? 'repeat(2, minmax(0, 1fr))' : { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' } }}>
         {PLACES.map((place, index) => (
           <PhotoDropzone
             key={place}
             place={place}
             file={photos[index]}
             disabled={disabled}
+            compact={compact}
             onChange={(file) => choose(photos.map((photo, i) => (i === index ? file : photo)))}
           />
         ))}
@@ -82,7 +59,7 @@ export default function PhotoPair({ onChange, required = false, disabled = false
             <Typography variant="body2" sx={{ fontWeight: 700 }}>
               Así se manda, en una sola imagen:
             </Typography>
-            <Button size="small" variant="text" startIcon={<SwapVertRounded />} disabled={disabled || joining} onClick={() => choose([photos[1], photos[0]])}>
+            <Button size="small" variant="text" startIcon={<SwapVertRounded />} disabled={disabled || joining} onClick={() => choose([photos[1], photos[0]])} sx={compact ? { minHeight: 44 } : undefined}>
               Invertir
             </Button>
           </Stack>

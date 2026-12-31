@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -10,20 +9,19 @@ import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
 import CheckCircleRounded from '@mui/icons-material/CheckCircleRounded';
 import ContentPasteRounded from '@mui/icons-material/ContentPasteRounded';
-import { getErrorMessage } from '@/api/axiosClient';
-import { parseBetList } from '@/api/rounds.api';
 import { CURRENCIES } from '@/config/app';
 import { colors } from '@/theme/palette';
 import { plural } from '@/utils/format';
+import useListReader from './useListReader';
 
-const ISSUE_TEXT = {
+export const ISSUE_TEXT = {
   unreadable: 'no tiene la forma «Nombre 20/16 Nombre» ni «Nombre 20 Nombre»',
   missing_name: 'falta un nombre',
   ambiguous_amount: 'el monto se puede leer de dos formas: escríbelo sin separar los miles',
   invalid_amount: 'el monto debe ser mayor que 0',
 };
 
-/** `read` = { lines, currency, roosters } de la última lista cargada; con ella el cuadro se pliega, salvo que `open`. */
+/** `read` = { lines, text, currency, roosters } de la última lista cargada; con ella el cuadro se pliega, salvo que `open`. */
 export const EMPTY_LIST = { text: '', currency: null, read: null, open: false };
 
 /**
@@ -33,29 +31,7 @@ export const EMPTY_LIST = { text: '', currency: null, read: null, open: false };
  */
 export default function PasteListBox({ value, onChange, disabled, onRead }) {
   const { text, currency, read, open } = value;
-  const [asked, setAsked] = useState(false); // ya intentó leer: se señala lo que falte
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
-
-  const handleRead = async () => {
-    setAsked(true);
-    if (!text.trim() || !currency) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const list = await parseBetList(text);
-      if (list.pairs.length + list.issues.length === 0) {
-        setError('No se encontró ninguna apuesta en el texto.');
-        return;
-      }
-      const loaded = await onRead(list, currency);
-      onChange({ open: false, ...(loaded ? { read: { lines: list.pairs.length, currency, roosters: list.roosters } } : {}) });
-    } catch (e) {
-      setError(getErrorMessage(e, 'No se pudo leer la lista. Inténtalo de nuevo.'));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const { asked, busy, error, handleRead } = useListReader({ value, onChange, onRead });
 
   const frame = { p: { xs: 1.5, sm: 2 }, borderRadius: '20px', backgroundColor: alpha(colors.mint, 0.05), border: `1px solid ${alpha(colors.mint, 0.25)}` };
 

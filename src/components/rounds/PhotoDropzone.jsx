@@ -15,9 +15,9 @@ import { formatFileSize } from '@/utils/format';
 
 /**
  * Selector de una de las fotos de la pelea, con arrastrar y soltar (Readme §3.5). `place` es «arriba» o «abajo».
- * `file` / `onChange(file | null)` controlan el estado desde el padre.
+ * `file` / `onChange(file | null)` controlan el estado desde el padre. `compact` = media pantalla de un teléfono.
  */
-export default function PhotoDropzone({ place, file, onChange, disabled = false }) {
+export default function PhotoDropzone({ place, file, onChange, disabled = false, compact = false }) {
   const inputRef = useRef(null);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState(null);
@@ -53,7 +53,22 @@ export default function PhotoDropzone({ place, file, onChange, disabled = false 
         }}
       />
 
-      {file ? (
+      {file && compact ? (
+        <Stack spacing={0.5} sx={{ alignItems: 'center', p: 1, borderRadius: '16px', textAlign: 'center', backgroundColor: alpha(colors.mint, 0.06), border: `1px solid ${colors.mint}` }}>
+          <Box component="img" src={preview ?? undefined} alt={`Foto de ${place}`} sx={{ width: '100%', height: 72, borderRadius: '12px', objectFit: 'cover', backgroundColor: colors.surfaceRaised }} />
+          <Typography variant="body2" sx={{ fontWeight: 700 }}>
+            ✓ Foto de {place}
+          </Typography>
+          <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', justifyContent: 'center' }}>
+            <Button size="small" variant="text" onClick={openPicker} disabled={disabled} aria-label={`Cambiar la foto de ${place}`} sx={{ minHeight: 44, minWidth: 44, px: 0.75, color: colors.mintText }}>
+              Cambiar
+            </Button>
+            <Button size="small" variant="text" onClick={() => onChange(null)} disabled={disabled} aria-label={`Quitar foto de ${place}`} sx={{ minHeight: 44, minWidth: 44, px: 0.75, color: colors.mintText }}>
+              Quitar
+            </Button>
+          </Stack>
+        </Stack>
+      ) : file ? (
         <Stack
           direction="row"
           spacing={1.5}
@@ -114,8 +129,12 @@ export default function PhotoDropzone({ place, file, onChange, disabled = false 
             flexDirection: 'column',
             alignItems: 'center',
             gap: 0.5,
-            px: 2,
-            py: 3,
+            px: compact ? 1 : 2,
+            py: compact ? 1.5 : 3,
+            minHeight: compact ? 92 : undefined,
+            justifyContent: compact ? 'center' : undefined,
+            height: compact ? '100%' : undefined,
+            boxSizing: compact ? 'border-box' : undefined,
             textAlign: 'center',
             cursor: disabled ? 'not-allowed' : 'pointer',
             borderRadius: '20px',
@@ -129,12 +148,12 @@ export default function PhotoDropzone({ place, file, onChange, disabled = false 
             },
           }}
         >
-          <CloudUploadRounded sx={{ fontSize: 36, color: colors.mint }} />
-          <Typography sx={{ fontWeight: 700 }}>
-            Foto de {place}
+          {!compact && <CloudUploadRounded sx={{ fontSize: 36, color: colors.mint }} />}
+          <Typography sx={{ fontWeight: 700, color: compact ? 'success.light' : undefined }}>
+            {compact ? '＋ ' : ''}Foto de {place}
           </Typography>
           <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-            Arrastra la imagen o haz clic · JPG, PNG o WEBP (máx. {MAX_PHOTO_MB} MB)
+            {compact ? 'Cámara o galería' : `Arrastra la imagen o haz clic · JPG, PNG o WEBP (máx. ${MAX_PHOTO_MB} MB)`}
           </Typography>
         </Box>
       )}
