@@ -2,6 +2,8 @@ import { colors } from '@/theme/palette';
 
 /** Medidas de la vista del teléfono: todo lo que se toca mide 44 px o más. */
 export const TOUCH = { minHeight: 44 };
+/** El teléfono acostado: poco alto, así que la cabecera y el pie se achican. */
+export const SHORT = '@media (max-height:500px)';
 export const MAIN_BUTTON = { minHeight: 54, fontSize: '1.05rem', lineHeight: 1.25 };
 /** Acción secundaria escrita como enlace: en menta, para que se vea (la variante de texto del tema es gris). */
 export const LINK_BUTTON = { minHeight: 44, color: colors.mintText, '&:hover': { color: colors.mintText } };
@@ -18,5 +20,7 @@ export const TOUCH_CONTROLS = {
   // Lugar para «Borrar» y «Ver la agenda», que miden lo mismo
   '& .MuiAutocomplete-root .MuiAutocomplete-inputRoot.MuiOutlinedInput-root': { pr: '97px' },
   '& .MuiAutocomplete-endAdornment': { top: '50%', transform: 'translateY(-50%)' },
+  // En los más angostos, para que «Blanco Abajo» no toque el borde
+  '@media (max-width:359px)': { '& .MuiToggleButtonGroup-root .MuiToggleButton-root': { px: 0.5, fontSize: 12, letterSpacing: 0 } },
   '& .MuiChip-clickable': { minHeight: 44, borderRadius: '22px' },
 };

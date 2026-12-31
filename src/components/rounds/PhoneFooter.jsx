@@ -6,7 +6,7 @@ import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
 import { SideDot } from '@/components/common/SideSelector';
 import { colors } from '@/theme/palette';
-import { TOUCH } from './phoneStyles';
+import { SHORT, TOUCH } from './phoneStyles';
 
 /** Pie fijo del teléfono: se pinta en `node`, fuera de lo que se desplaza. */
 export default function PhoneFooter({ node, children }) {
@@ -20,6 +20,17 @@ export default function PhoneFooter({ node, children }) {
         pb: 'max(14px, env(safe-area-inset-bottom))',
         backgroundColor: '#0E1A20',
         borderTop: `1px solid ${alpha(colors.mint, 0.22)}`,
+        [SHORT]: {
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          columnGap: 2,
+          pt: 0.75,
+          pb: 'max(6px, env(safe-area-inset-bottom))',
+          '& > *': { flex: '1 1 0', mb: 0 },
+          '& > [role="status"]': { flexBasis: '100%', mb: 0.25 },
+          '& > .MuiButton-root': { minHeight: 44 },
+        },
       }}
     >
       {children}

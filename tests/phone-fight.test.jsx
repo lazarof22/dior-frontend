@@ -736,3 +736,18 @@ describe('S10 · reintento de una pelea que ya se había guardado', () => {
     expect(screen.getByText(/Ganó Carpintero · el banco suma 1,234\.00 CUP/)).toBeTruthy();
   });
 });
+
+describe('S2 · el teléfono acostado', () => {
+  it('usa la vista del teléfono: de ancho pasa, pero no tiene alto para la de computadora', () => {
+    restoreScreen.pop()();
+    const before = window.matchMedia;
+    const matches = (query) => query.split(',').some((part) => [...part.matchAll(/(max|min)-(width|height):\s*([\d.]+)px/g)].every(([, limit, axis, px]) => (limit === 'max' ? { width: 844, height: 390 }[axis] <= Number(px) : { width: 844, height: 390 }[axis] >= Number(px))));
+    window.matchMedia = (query) => ({ matches: matches(query), media: query, addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {} });
+    restoreScreen.push(() => {
+      window.matchMedia = before;
+    });
+    open();
+    expect(screen.getByRole('list', { name: 'Pasos' })).toBeTruthy();
+    expect(button('Leer la lista')).toBeTruthy();
+  });
+});

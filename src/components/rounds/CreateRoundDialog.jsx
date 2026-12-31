@@ -11,8 +11,6 @@ import Step from '@mui/material/Step';
 import StepLabel from '@mui/material/StepLabel';
 import Stepper from '@mui/material/Stepper';
 import Typography from '@mui/material/Typography';
-import useMediaQuery from '@mui/material/useMediaQuery';
-import { useTheme } from '@mui/material/styles';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import CreateRoundPanel from './CreateRoundPanel';
@@ -26,6 +24,7 @@ import ResultsPreview from './ResultsPreview';
 import { distributeRound, newIdempotencyKey, previewRound } from '@/api/rounds.api';
 import { getErrorCode, getErrorMessage, getErrorStatus, hasNoResponse } from '@/api/axiosClient';
 import useMessageCurrency from '@/hooks/useMessageCurrency';
+import usePhone from '@/hooks/usePhone';
 import { abandonAttempt, beginAttempt, clearDraft, mayBeSaved, readDraft } from '@/utils/fightDraft';
 import { formatMoney } from '@/utils/format';
 
@@ -97,8 +96,7 @@ function AlreadySaved({ round, onSame, onOther, touch = false }) {
  * el padre cierra el diálogo y refresca banco e historial.
  */
 export default function CreateRoundDialog({ open, onClose, region, onDistributed, onLateAnswer }) {
-  const theme = useTheme();
-  const fullScreen = useMediaQuery(theme.breakpoints.down('sm'));
+  const fullScreen = usePhone();
 
   const [result, setResult] = useState(null); // { calculation, fightNumber, messages, request }
   const [distributing, setDistributing] = useState(false);

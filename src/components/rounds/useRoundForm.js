@@ -176,8 +176,8 @@ export default function useRoundForm({ region, initial, agenda, disabled = false
       return next.length > 0 ? next : rs;
     });
     setIssues(list.issues.map((issue) => ({ ...issue, currency: listCurrency })));
-    // El ganador que propuso una lista anterior no vale para esta
-    if (list.winner || winnerFromList) setWinner(list.winner ?? '');
+    // El ganador de antes, propuesto o elegido a mano, no vale para esta lista
+    setWinner(list.winner ?? '');
     setWinnerFromList(Boolean(list.winner));
     setListCorrected(false);
     setAttempts(0);

@@ -6,6 +6,7 @@ import { alpha } from '@mui/material/styles';
 import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import { colors } from '@/theme/palette';
+import { SHORT } from './phoneStyles';
 
 const STEPS = [
   { id: 'list', label: 'Lista' },
@@ -23,12 +24,12 @@ export default function PhoneHeader({ titleId, title, titleComponent = 'h2', sub
 
   return (
     // Su propio id: el del título del diálogo lo lleva el <h2>
-    <DialogTitle id={`${titleId}-bar`} component="div" sx={[{ px: 2, pt: 1, pb: 1, borderBottom: `1px solid ${alpha('#FFFFFF', 0.12)}` }, sx]}>
+    <DialogTitle id={`${titleId}-bar`} component="div" sx={[{ px: 2, pt: 1, pb: 1, borderBottom: `1px solid ${alpha('#FFFFFF', 0.12)}`, [SHORT]: { pt: 0.25, pb: 0.25 } }, sx]}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mx: -1 }}>
         <IconButton aria-label={back ? 'Volver al paso anterior' : closeLabel} onClick={back ? onBack : onClose} disabled={disabled} sx={{ width: 44, height: 44 }}>
           {back ? <ArrowBackRounded /> : <CloseRounded />}
         </IconButton>
-        <Box sx={{ flex: 1, minWidth: 0 }}>
+        <Box sx={{ flex: 1, minWidth: 0, [SHORT]: { display: 'flex', alignItems: 'baseline', gap: 1.5 } }}>
           <Typography id={titleId} component={titleComponent} sx={{ fontSize: '1.1875rem', fontWeight: 700, lineHeight: 1.2 }}>
             {title}
           </Typography>
@@ -39,7 +40,7 @@ export default function PhoneHeader({ titleId, title, titleComponent = 'h2', sub
       </Box>
 
       {at >= 0 && (
-        <Box component="ol" aria-label="Pasos" sx={{ display: 'grid', gridTemplateColumns: `repeat(${steps.length}, 1fr)`, gap: 1, listStyle: 'none', p: 0, m: 0, mt: 0.75 }}>
+        <Box component="ol" aria-label="Pasos" sx={{ display: 'grid', gridTemplateColumns: `repeat(${steps.length}, 1fr)`, gap: 1, listStyle: 'none', p: 0, m: 0, mt: 0.75, [SHORT]: { mt: 0 } }}>
           {steps.map((item, index) => (
             <Box
               component="li"

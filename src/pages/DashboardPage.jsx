@@ -220,6 +220,7 @@ export default function DashboardPage() {
                     borderRadius: 999,
                     fontSize: '0.875rem',
                     whiteSpace: 'nowrap',
+                    '@media (max-width:359px)': { px: 1, fontSize: '0.8125rem' },
                     transition: 'background-color .2s, color .2s, box-shadow .2s',
                     '&.Mui-selected': {
                       color: colors.mint,

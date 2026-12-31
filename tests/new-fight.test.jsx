@@ -182,6 +182,21 @@ describe('pegar la lista de WhatsApp', () => {
     expect(previews()[0].entries.map((e) => [e.amountBet, e.amountCurrency])).toEqual([[1_000_000, 'CUP'], [800_000, 'CUP']]);
   });
 
+  it('un ganador elegido a mano tampoco pasa a otra lista que no dice quién ganó', async () => {
+    await paste();
+    await screen.findByText(/Según la lista/);
+    await user.click(screen.getByRole('combobox', { name: /Color ganador/ }));
+    await user.click(screen.getByRole('option', { name: /BLANCO/ }));
+
+    list = { ...LIST, winnerColor: null };
+    await user.click(button('Cambiar la lista'));
+    await user.click(button('Leer lista'));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: /Color ganador/ }).textContent).not.toMatch(/Blanco/));
+    await user.click(button('Realizar Cálculos'));
+    expect(screen.getByText('Elige el color ganador')).toBeTruthy();
+    expect(previews()).toHaveLength(0);
+  });
+
   it('una lista nueva sin «Ganó» no conserva el ganador de la anterior', async () => {
     list = { ...LIST, pairs: [LIST.pairs[0]] };
     await paste();
