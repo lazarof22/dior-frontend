@@ -119,7 +119,7 @@ export default function DashboardPage() {
   };
 
   // "Distribuir" terminó bien: cierra el diálogo, actualiza el banco y añade la ronda al historial
-  const handleDistributed = async ({ response, calculation }) => {
+  const handleDistributed = async ({ response, calculation, confirmed }) => {
     closeCreate();
     setVoidedOnly(false);
     setPage(0);
@@ -128,7 +128,7 @@ export default function DashboardPage() {
     if (response.replayed) {
       // Reintento con la misma Idempotency-Key: el backend devolvió la ronda que ya existía
       push({ title: 'Distribución ya registrada', body: 'La ronda ya existía: no se creó otra ni se repitieron los mensajes.' });
-      showToast('info', 'Esa distribución ya estaba registrada (reintento): no se creó otra ronda ni se repitieron los mensajes.');
+      if (!confirmed) showToast('info', 'Esa distribución ya estaba registrada (reintento): no se creó otra ronda ni se repitieron los mensajes.');
       return;
     }
 
@@ -136,7 +136,8 @@ export default function DashboardPage() {
       title: `Ronda distribuida · ${region.label}`,
       body: `${plural(response.queued, 'mensaje en cola', 'mensajes en cola')} de WhatsApp. Banco +${formatMoney(calculation.bankProfit, calculation.currency)}.`,
     });
-    showToast('success', `Ronda distribuida. Se encolaron ${plural(response.queued, 'mensaje', 'mensajes')} de WhatsApp.`);
+    // En el teléfono ya lo dice la confirmación, y el aviso taparía su botón
+    if (!confirmed) showToast('success', `Ronda distribuida. Se encolaron ${plural(response.queued, 'mensaje', 'mensajes')} de WhatsApp.`);
   };
 
   const handleEdit = (round) => {
