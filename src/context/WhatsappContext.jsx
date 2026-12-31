@@ -68,3 +68,6 @@ export function useWhatsapp() {
   if (!ctx) throw new Error('useWhatsapp debe usarse dentro de <WhatsappProvider>.');
   return ctx;
 }
+
+/** El estado si hay quien lo consulte; null fuera del panel. Para avisos que, sin ese dato, no se dan. */
+export const useWhatsappIfAvailable = () => useContext(WhatsappContext);

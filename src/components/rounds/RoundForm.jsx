@@ -18,6 +18,7 @@ import PasteListBox, { ListIssues, ListWarnings } from './PasteListBox';
 import BettorRow from './BettorRow';
 import FightFields from './FightFields';
 import FormDialogs from './FormDialogs';
+import PhoneRoundForm from './PhoneRoundForm';
 import useRoundForm from './useRoundForm';
 import { SideDot } from '@/components/common/SideSelector';
 import { MAX_ENTRIES } from '@/config/app';
@@ -41,7 +42,7 @@ import { SIDE_KEYS } from '@/utils/regions';
  *  - `onChange()` avisa que el formulario cambió → los resultados anteriores quedan obsoletos.
  *  - `onDraft(draft | null)` entrega lo que hay cargado cada vez que cambia (null = vacío) y `draft` lo recupera.
  *  - `onRegionChange` (solo en edición) añade el selector de región.
- *  - La lógica vive en `useRoundForm`.
+ *  - La lógica vive en `useRoundForm`. Con `phone` (pantalla de teléfono) se pinta su vista, `PhoneRoundForm`.
  *  - Los totales, el color ganador y el botón van en un pie fijo. Sus márgenes son los de un DialogContent;
  *    `footerSx` los ajusta cuando el formulario vive en otro contenedor.
  */
@@ -57,8 +58,12 @@ export default function RoundForm(props) {
     submitLabel = 'Realizar Cálculos',
     submitIcon = <CalculateRounded />,
     footerSx,
+    phone,
   } = props;
   const form = useRoundForm(props);
+
+  // La vista cambia con el ancho de la pantalla; lo cargado, no: vive en `form`
+  if (phone) return <PhoneRoundForm form={form} phone={phone} onRegionChange={onRegionChange} />;
 
   const {
     busy, loading, apiError, rows, rowErrors, virados, converted, totals, doubtful, emptySide,

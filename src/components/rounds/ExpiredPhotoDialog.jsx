@@ -10,11 +10,15 @@ import Typography from '@mui/material/Typography';
 import PhotoPair from './PhotoPair';
 import { getErrorCode, getErrorMessage, getErrorStatus, hasNoResponse } from '@/api/axiosClient';
 import { uploadRoundPhoto } from '@/api/rounds.api';
+import usePhone from '@/hooks/usePhone';
+import { TOUCH } from './phoneStyles';
 
 function PhotoQuestion({ open, question }) {
   const [photo, setPhoto] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState(null);
+  const phone = usePhone();
+  const touch = phone ? TOUCH : undefined;
 
   const upload = async () => {
     setUploading(true);
@@ -46,7 +50,7 @@ function PhotoQuestion({ open, question }) {
         <Typography sx={{ mb: 2, color: 'text.secondary' }}>
           Suba la foto otra vez para enviarla con el mensaje, o siga sin foto: se enviará solo el texto.
         </Typography>
-        <PhotoPair onChange={setPhoto} disabled={uploading} />
+        <PhotoPair compact={phone} onChange={setPhoto} disabled={uploading} />
         {error && (
           <Alert severity="error" sx={{ mt: 2 }}>
             {error} Puede reintentar o seguir sin foto.
@@ -55,13 +59,13 @@ function PhotoQuestion({ open, question }) {
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2.5 }}>
         <Stack direction={{ xs: 'column-reverse', sm: 'row' }} spacing={1} sx={{ width: { xs: '100%', sm: 'auto' } }}>
-          <Button color="inherit" onClick={cancel} disabled={uploading}>
+          <Button color="inherit" onClick={cancel} disabled={uploading} sx={touch}>
             Cancelar
           </Button>
-          <Button variant="outlined" onClick={() => question.answer(true)} disabled={uploading}>
+          <Button variant="outlined" onClick={() => question.answer(true)} disabled={uploading} sx={touch}>
             Seguir sin foto
           </Button>
-          <Button variant="contained" onClick={upload} loading={uploading} disabled={!photo}>
+          <Button variant="contained" onClick={upload} loading={uploading} disabled={!photo} sx={touch}>
             Subir foto y enviar
           </Button>
         </Stack>

@@ -1,0 +1,36 @@
+import { round2, samePhone } from '@/utils/format';
+
+/** Lo que gana (positivo) o pierde (negativo) con esas jugadas, en la moneda de la pelea. */
+const netOf = (operations) => round2(operations.reduce((total, op) => total + (op.won ? op.net : -op.loss), 0));
+
+/**
+ * Una persona por renglón: cada mensaje que se va a mandar, con su resultado, y al final quienes tienen un teléfono
+ * que no sirve (sin mensaje).
+ * → [{ id, name, net, virado, message | null }]
+ */
+export default function personRows(messages, operations) {
+  const used = new Set();
+  const take = (belongs) => {
+    const own = operations.filter((op) => !used.has(op) && op.sendable !== false && belongs(op));
+    own.forEach((op) => used.add(op));
+    return own;
+  };
+
+  const told = messages.map((message) => {
+    const named = (op) => message.names.includes(op.name);
+    let own = take((op) => named(op) && samePhone(op.phone, message.phone));
+    if (own.length === 0) own = take(named);
+    return { id: message.key, name: message.names.join(', ') || message.phone, net: netOf(own), virado: own.some((op) => op.virado), message };
+  });
+
+  const unreachable = new Map();
+  for (const op of operations.filter((item) => item.sendable === false)) {
+    const person = op.bettorId ?? `${op.name} ${op.phone}`;
+    unreachable.set(person, [...(unreachable.get(person) ?? []), op]);
+  }
+
+  return [
+    ...told,
+    ...[...unreachable].map(([person, own]) => ({ id: String(person), name: own[0].name, net: netOf(own), virado: own.some((op) => op.virado), message: null })),
+  ];
+}

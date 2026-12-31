@@ -12,6 +12,8 @@ import PersonAddAlt1Rounded from '@mui/icons-material/PersonAddAlt1Rounded';
 import PhoneField from '@/components/common/PhoneField';
 import { getErrorMessage } from '@/api/axiosClient';
 import { createBettor, updateBettor } from '@/api/bettors.api';
+import { TOUCH, TOUCH_CONTROLS } from '@/components/rounds/phoneStyles';
+import usePhone from '@/hooks/usePhone';
 import { colors } from '@/theme/palette';
 import { nameKey } from '@/utils/bettorName';
 import { DEFAULT_REGION } from '@/utils/regions';
@@ -23,6 +25,8 @@ function BettorForm({ bettor, initialName, regionCode, savingRef, onClose, onSav
   const [submitted, setSubmitted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const phoneScreen = usePhone();
+  const touch = phoneScreen ? TOUCH : undefined;
 
   const nameProblem = nameKey(name) ? undefined : 'Escribe el nombre';
   const phoneProblem = phoneError(phone);
@@ -49,7 +53,7 @@ function BettorForm({ bettor, initialName, regionCode, savingRef, onClose, onSav
 
   return (
     <Box component="form" noValidate onSubmit={handleSubmit}>
-      <DialogContent>
+      <DialogContent sx={phoneScreen ? TOUCH_CONTROLS : undefined}>
         {/* pt: espacio para la etiqueta flotante del primer campo */}
         <Stack spacing={2.5} sx={{ pt: 1 }}>
           <TextField
@@ -77,10 +81,10 @@ function BettorForm({ bettor, initialName, regionCode, savingRef, onClose, onSav
         </Stack>
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2.5 }}>
-        <Button onClick={onClose} disabled={busy} color="inherit">
+        <Button onClick={onClose} disabled={busy} color="inherit" sx={touch}>
           Cancelar
         </Button>
-        <Button type="submit" variant="contained" loading={busy}>
+        <Button type="submit" variant="contained" loading={busy} sx={touch}>
           {bettor ? 'Guardar cambios' : 'Agregar'}
         </Button>
       </DialogActions>

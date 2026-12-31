@@ -18,6 +18,8 @@ import { colors } from '@/theme/palette';
 import { hasStrayText, parseRate, rateText, readLastRate, saveLastRate } from '@/utils/exchange';
 import { formatRate } from '@/utils/format';
 import { currencyOf, dollarBettors } from '@/utils/messageCurrency';
+import usePhone from '@/hooks/usePhone';
+import { TOUCH } from './phoneStyles';
 
 /** «Koki apostó en dólares.» / «Apostaron en dólares: Koki, Bao, Mario y 3 más.» */
 function whoBet(people) {
@@ -62,6 +64,7 @@ function Question({ people, currency, rate = null, editing = false, onAnswer, on
   const [submitted, setSubmitted] = useState(false);
   const parsed = parseRate(text);
   const showError = !parsed.ok && (submitted || hasStrayText(text));
+  const touch = usePhone() ? TOUCH : undefined;
 
   const submit = (event) => {
     event.preventDefault();
@@ -105,11 +108,11 @@ function Question({ people, currency, rate = null, editing = false, onAnswer, on
         )}
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2.5 }}>
-        <Button color="inherit" onClick={onCancel}>
+        <Button color="inherit" onClick={onCancel} sx={touch}>
           Cancelar
         </Button>
         {askingRate && (
-          <Button type="submit" variant="contained">
+          <Button type="submit" variant="contained" sx={touch}>
             Continuar
           </Button>
         )}
@@ -129,8 +132,11 @@ export function MessageCurrencyDialog({ question }) {
   );
 }
 
-/** En la vista previa: la moneda del mensaje de cada uno de los que apostaron en dólares. */
-export function MessageCurrencyPicker({ request, disabled = false, onChoose, onEditRate }) {
+/**
+ * En la vista previa: la moneda del mensaje de cada uno de los que apostaron en dólares. `bare` = dentro de una hoja
+ * que ya pone el marco, el título y el desplazamiento.
+ */
+export function MessageCurrencyPicker({ request, disabled = false, onChoose, onEditRate, bare = false }) {
   const people = dollarBettors(request);
   if (people.length === 0) return null;
   const showsRate = request.currency === 'USD' && request.exchangeRate != null;
@@ -139,11 +145,13 @@ export function MessageCurrencyPicker({ request, disabled = false, onChoose, onE
     <Box
       component="section"
       aria-label="Moneda de los mensajes"
-      sx={{ mt: 3, p: { xs: 2, sm: 2.5 }, borderRadius: '20px', backgroundColor: alpha('#FFFFFF', 0.03), border: `1px solid ${alpha('#FFFFFF', 0.08)}` }}
+      sx={bare ? undefined : { mt: 3, p: { xs: 2, sm: 2.5 }, borderRadius: '20px', backgroundColor: alpha('#FFFFFF', 0.03), border: `1px solid ${alpha('#FFFFFF', 0.08)}` }}
     >
-      <Typography variant="subtitle1" component="h4" sx={{ fontWeight: 800, lineHeight: 1.2 }}>
-        Moneda de los mensajes
-      </Typography>
+      {!bare && (
+        <Typography variant="subtitle1" component="h4" sx={{ fontWeight: 800, lineHeight: 1.2 }}>
+          Moneda de los mensajes
+        </Typography>
+      )}
       <Typography variant="caption" component="div" sx={{ mb: 1.5, color: 'text.secondary' }}>
         De quienes apostaron en dólares. Solo cambia el texto: las cuentas quedan igual.
         {showsRate && (
@@ -152,13 +160,13 @@ export function MessageCurrencyPicker({ request, disabled = false, onChoose, onE
             <Box component="span" sx={{ whiteSpace: 'nowrap' }}>
               1 USD = {formatRate(request.exchangeRate)} CUP
             </Box>{' '}
-            <Button size="small" variant="text" disabled={disabled} onClick={onEditRate} sx={{ minWidth: 0, p: 0, px: 0.5, fontSize: 'inherit', verticalAlign: 'baseline' }}>
+            <Button size="small" variant="text" disabled={disabled} onClick={onEditRate} sx={{ minWidth: 0, p: 0, px: 0.5, fontSize: 'inherit', verticalAlign: 'baseline', ...(bare && TOUCH) }}>
               Cambiar
             </Button>
           </>
         )}
       </Typography>
-      <Box sx={{ display: 'grid', columnGap: 3, rowGap: 1, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' }, maxHeight: 280, overflowY: 'auto' }}>
+      <Box sx={{ display: 'grid', columnGap: 3, rowGap: 1, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' }, ...(!bare && { maxHeight: 280, overflowY: 'auto' }) }}>
         {people.map((person) => (
           <Stack key={person.id} direction="row" spacing={1.5} sx={{ alignItems: 'center', justifyContent: 'space-between', minWidth: 0 }}>
             <Typography noWrap sx={{ fontWeight: 600 }}>
