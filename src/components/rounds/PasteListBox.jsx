@@ -17,13 +17,13 @@ import { colors } from '@/theme/palette';
 import { plural } from '@/utils/format';
 
 const ISSUE_TEXT = {
-  unreadable: 'no tiene la forma «Nombre 20/16 Nombre»',
+  unreadable: 'no tiene la forma «Nombre 20/16 Nombre» ni «Nombre 20 Nombre»',
   missing_name: 'falta un nombre',
   ambiguous_amount: 'el monto se puede leer de dos formas: escríbelo sin separar los miles',
   invalid_amount: 'el monto debe ser mayor que 0',
 };
 
-/** `read` = { lines, currency } de la última lista cargada; con ella el cuadro se pliega, salvo que `open`. */
+/** `read` = { lines, currency, roosters } de la última lista cargada; con ella el cuadro se pliega, salvo que `open`. */
 export const EMPTY_LIST = { text: '', currency: null, read: null, open: false };
 
 /**
@@ -49,7 +49,7 @@ export default function PasteListBox({ value, onChange, disabled, onRead }) {
         return;
       }
       const loaded = await onRead(list, currency);
-      onChange({ open: false, ...(loaded ? { read: { lines: list.pairs.length, currency } } : {}) });
+      onChange({ open: false, ...(loaded ? { read: { lines: list.pairs.length, currency, roosters: list.roosters } } : {}) });
     } catch (e) {
       setError(getErrorMessage(e, 'No se pudo leer la lista. Inténtalo de nuevo.'));
     } finally {
@@ -65,6 +65,11 @@ export default function PasteListBox({ value, onChange, disabled, onRead }) {
         <CheckCircleRounded sx={{ color: 'success.main' }} />
         <Typography sx={{ flex: 1, minWidth: 180, fontWeight: 600 }}>
           {plural(read.lines, 'línea cargada', 'líneas cargadas')} en {read.currency}. Revisa las filas antes de calcular.
+          {read.roosters && (
+            <Typography component="span" variant="body2" sx={{ display: 'block', color: 'text.secondary', overflowWrap: 'anywhere' }}>
+              Gallos: {read.roosters.up} arriba y {read.roosters.down} abajo.
+            </Typography>
+          )}
         </Typography>
         <Button size="small" onClick={() => onChange({ open: true })} disabled={disabled}>
           Cambiar la lista
@@ -77,7 +82,7 @@ export default function PasteListBox({ value, onChange, disabled, onRead }) {
     <Box component="section" aria-label="Pegar la lista de WhatsApp" sx={frame}>
       <TextField
         label="Lista de WhatsApp"
-        placeholder={'Arriba          Abajo\nGanó\nAna  20/16  Beto'}
+        placeholder={'Arriba          Abajo\nGanó\nAna  20/16  Beto\nLeo  20 a 18  Kit\nEva  10  Luis'}
         multiline
         minRows={3}
         maxRows={10}
@@ -86,7 +91,7 @@ export default function PasteListBox({ value, onChange, disabled, onRead }) {
         disabled={disabled || busy}
         onChange={(e) => onChange({ text: e.target.value })}
         error={asked && !text.trim()}
-        helperText={asked && !text.trim() ? 'Pega la lista' : 'Pega el mensaje completo, con el encabezado. También puedes cargar las filas a mano.'}
+        helperText={asked && !text.trim() ? 'Pega la lista' : 'Pega el mensaje completo, con el encabezado (Arriba y Abajo, o los gallos). Un solo monto es para los dos. También puedes cargar las filas a mano.'}
         slotProps={{ inputLabel: { shrink: true } }}
       />
       <Stack direction="row" spacing={1.5} useFlexGap sx={{ mt: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>

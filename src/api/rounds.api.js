@@ -114,7 +114,7 @@ export async function previewRound(request) {
 
 /**
  * POST /api/rounds/parse-list { text }: lee la lista de WhatsApp y busca cada nombre en la agenda.
- * → { winner: 'AZUL' | 'BLANCO' | '', pairs: [{ line, raw, up, down }], issues: [{ line, raw, reason }] }
+ * → { winner: 'AZUL' | 'BLANCO' | '', roosters: { up, down } | null, pairs: [{ line, raw, up, down }], issues: [{ line, raw, reason }] }
  * Cada lado es { name, amount, bettor | null, suggestions[] }. Lo que no se entiende llega en `issues`.
  */
 export async function parseBetList(text) {
@@ -127,6 +127,7 @@ export async function parseBetList(text) {
   });
   return {
     winner: upper(data?.winnerColor),
+    roosters: data?.roosters ?? null,
     pairs: (data?.pairs ?? []).map((pair) => ({ line: pair.line, raw: pair.raw, up: side(pair.up), down: side(pair.down) })),
     issues: data?.issues ?? [],
   };

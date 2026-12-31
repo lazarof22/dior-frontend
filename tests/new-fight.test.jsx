@@ -66,6 +66,18 @@ describe('pegar la lista de WhatsApp', () => {
     expect(screen.getByText('Según la lista: confírmalo')).toBeTruthy();
   });
 
+  it('dice qué gallo es cada lado cuando la lista los nombra', async () => {
+    list = { ...LIST, roosters: { up: 'Tecate', down: 'Carpintero' } };
+    await paste();
+    expect(await screen.findByText('Gallos: Tecate arriba y Carpintero abajo.')).toBeTruthy();
+  });
+
+  it('sin gallos en la lista no habla de ellos', async () => {
+    await paste();
+    await screen.findByText(/cargadas? en USD/);
+    expect(screen.queryByText(/Gallos:/)).toBeNull();
+  });
+
   it('un nombre que no está en la agenda impide calcular hasta que se agrega', async () => {
     const onCalculated = await paste();
     await screen.findByText('No está en la agenda');
@@ -233,5 +245,11 @@ describe('modo demo', () => {
     expect(result.winnerColor).toBe('AZUL');
     expect(result.pairs[0]).toMatchObject({ line: 3, up: { name: 'Nadie', amount: 20, bettor: null }, down: { name: 'Ninguno', amount: 16 } });
     expect(result.issues).toEqual([{ line: 4, raw: 'hola', reason: 'unreadable' }]);
+  });
+
+  it('lee los formatos nuevos: gallos, «20 a 16», un solo monto y G', async () => {
+    const result = await call('post', '/api/rounds/parse-list', { text: 'Tecate.      Carpintero\nNadie 20 a 16 Ninguno\nNadie 10 Ninguno\nG' });
+    expect(result).toMatchObject({ winnerColor: 'AZUL', roosters: { up: 'Tecate', down: 'Carpintero' }, issues: [] });
+    expect(result.pairs.map((pair) => [pair.up.amount, pair.down.amount])).toEqual([[20, 16], [10, 10]]);
   });
 });

@@ -212,7 +212,7 @@ export function resolveBettors(body, previous = null) {
 
 /* ───────────────────────── Lista de WhatsApp ───────────────────────── */
 
-const AMOUNTS = /\$?\s*(\d[\d.,]*)\s*\/\s*\$?\s*(\d[\d.,]*)/;
+const AMOUNTS = /\$?\s*(\d[\d.,]*)(?:\s*(?:\/|-|a|x|vs|contra)\s*\$?\s*(\d[\d.,]*))?/i;
 const cleanName = (text) => text.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N})]+$/gu, '').replace(/\s+/g, ' ');
 
 function matchSide(name, amount) {
@@ -225,12 +225,14 @@ function matchSide(name, amount) {
   return { name, amount, bettor: null, suggestions: [...(exact ? [exact] : []), ...similar].slice(0, 3) };
 }
 
-/** Versión reducida de `bet-list.ts` del backend: "Koki. 20/16. Yulixan", con encabezado "Arriba Abajo" y "Ganó". */
+/** Versión reducida de `bet-list.ts` del backend: "Koki. 20/16. Yulixan", "Koki 20 a 16 Yulixan" o
+ * "Koki 20 Yulixan", con encabezado "Arriba Abajo" o los gallos, y "Ganó" o "G". */
 export function parseList(text) {
   if (!String(text ?? '').trim()) throw validationError('text es obligatorio');
   const pairs = [];
   const issues = [];
   let winnerColor = null;
+  let roosters = null;
 
   String(text)
     .split(/\r?\n/)
@@ -238,15 +240,20 @@ export function parseList(text) {
       const raw = original.trim();
       if (!raw) return;
       const key = nameKey(raw);
-      if (/^(arriba|abajo|azul|blanco|gano| )+$/.test(key)) {
-        if (key.includes('gano')) winnerColor = /abajo|blanco/.test(key) || original.search(/gan/i) > 10 ? 'BLANCO' : 'AZUL';
+      if (/^(arriba|abajo|azul|blanco|gano|g| )+$/.test(key)) {
+        if (/gano|g$/.test(key)) winnerColor = /abajo|blanco/.test(key) || original.search(/g/i) > 10 ? 'BLANCO' : 'AZUL';
+        return;
+      }
+      const heading = pairs.length === 0 && !/\d/.test(raw) ? raw.split(/\s{2,}|\t/).map(cleanName) : [];
+      if (!roosters && heading.length === 2) {
+        roosters = { up: heading[0], down: heading[1] };
         return;
       }
       const issue = (reason) => issues.push({ line: index + 1, raw, reason });
       const match = AMOUNTS.exec(raw);
       if (!match) return issue('unreadable');
       const names = [raw.slice(0, match.index), raw.slice(match.index + match[0].length)].map(cleanName);
-      const amounts = [match[1], match[2]].map((value) => value.replace(/[.,]+$/, ''));
+      const amounts = [match[1], match[2] ?? match[1]].map((value) => value.replace(/[.,]+$/, ''));
       if (names.some((name) => !name)) return issue('missing_name');
       if (amounts.some((value) => !/^\d+([.,]\d{1,2})?$/.test(value))) return issue('ambiguous_amount');
       const [up, down] = amounts.map((value) => Number(value.replace(',', '.')));
@@ -254,5 +261,5 @@ export function parseList(text) {
       pairs.push({ line: index + 1, raw, up: matchSide(names[0], up), down: matchSide(names[1], down) });
     });
 
-  return { winnerColor, pairs, issues };
+  return { winnerColor, roosters, pairs, issues };
 }
