@@ -5,11 +5,12 @@ import Typography from '@mui/material/Typography';
 import BettorRow from './BettorRow';
 import BottomSheet from './BottomSheet';
 import { MAIN_BUTTON, TOUCH, TOUCH_CONTROLS } from './phoneStyles';
+import { withMates } from './roundRows';
 
-/** Corregir un renglón: cada apuesta con todo lo que permite la fila del formulario. `ids` = las filas del renglón. */
+/** Corregir un renglón: cada apuesta con todo lo que permite la fila del formulario. `ids` = filas del renglón. */
 export default function BetSheet({ form, ids, check, onClose }) {
-  const { rows, rowErrors, agenda, region, converted, virados, busy, submitted, addedId, updateRow, removeRow, removeRows, pickSuggestion, setAdding } = form;
-  const own = rows.filter((row) => ids.includes(row.id));
+  const { rows, rowErrors, agenda, region, converted, virados, busy, submitted, addedId, updateRow, canAddOpponent, addOpponent, canRemove, removeRow, pickSuggestion, setAdding } = form;
+  const own = withMates(rows, ids); // con la que se le agregue como contrario
   const source = own.find((row) => row.source)?.source;
 
   return (
@@ -22,7 +23,7 @@ export default function BetSheet({ form, ids, check, onClose }) {
             Listo
           </Button>
           {own.length > 1 && (
-            <Button fullWidth color="error" disabled={busy || rows.length <= own.length} onClick={() => removeRows(ids)} sx={{ mt: 0.75, ...TOUCH, color: 'error.light' }}>
+            <Button fullWidth color="error" disabled={busy || !canRemove(own[0].id)} onClick={() => removeRow(own[0].id)} sx={{ mt: 0.75, ...TOUCH, color: 'error.light' }}>
               Quitar esta pareja
             </Button>
           )}
@@ -48,11 +49,12 @@ export default function BetSheet({ form, ids, check, onClose }) {
                 virado={virados[index]}
                 errors={rowErrors[row.id]}
                 showErrors={submitted || check || Boolean(row.source)}
-                canRemove={rows.length > 1}
+                canRemove={canRemove(row.id)}
                 disabled={busy}
                 autoFocus={row.id === addedId}
                 onChange={(patch) => updateRow(row.id, patch)}
                 onRemove={() => removeRow(row.id)}
+                onAddOpponent={canAddOpponent(row) ? () => addOpponent(row.id) : undefined}
                 onPick={(bettor) => pickSuggestion(row.name, bettor)}
                 onAdd={(name) => setAdding({ open: true, name })}
               />

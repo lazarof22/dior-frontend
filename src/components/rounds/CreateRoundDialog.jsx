@@ -45,7 +45,7 @@ const draftStep = (draft) => (draft && (draft.rows.some((row) => !isBlank(row)) 
 
 /** true si la pelea guardada tiene el mismo ganador y las mismas apuestas que el cálculo. */
 function sameFight(round, calculation) {
-  const content = ({ winner, currency, operations }) => JSON.stringify([winner, currency, operations.map((op) => [op.bettorId, op.side, op.amount])]);
+  const content = ({ winner, currency, operations }) => JSON.stringify([winner, currency, operations.map((op) => [op.bettorId, op.side, op.amount, op.pair])]);
   return content(round) === content(calculation);
 }
 

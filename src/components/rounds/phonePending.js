@@ -1,5 +1,5 @@
 import { nameKey } from '@/utils/bettorName';
-import { fightNumberError } from './roundRows';
+import { fightNumberError, NO_OPPONENT, withMates } from './roundRows';
 
 /**
  * Lo que impide calcular, para listarlo en el teléfono (el ganador va aparte). Sale de las mismas validaciones que
@@ -24,10 +24,11 @@ export default function pendingItems({ rows, rowErrors, issues, needsRate, rateP
     }
     const [message] = Object.values(errors);
     if (!message) return;
-    const line = row.source ?? `row-${row.id}`;
+    const line = `pair-${row.pair}`;
     if (!incomplete.has(line)) {
-      const ids = row.source ? rows.filter((other) => other.source === row.source).map((other) => other.id) : [row.id];
-      incomplete.set(line, { type: 'row', id: line, ids, label: row.source ?? `Apuesta ${index + 1}`, message });
+      const ids = withMates(rows, [row.id]).map((other) => other.id);
+      const alone = message === NO_OPPONENT ? { alone: true, name: row.name.trim() } : {};
+      incomplete.set(line, { type: 'row', id: line, ids, label: row.source ?? `Apuesta ${index + 1}`, message, ...alone });
     }
   });
 

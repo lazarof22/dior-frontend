@@ -113,6 +113,8 @@ const heading = (name) => screen.getByRole('heading', { name });
 const winner = (name) => within(screen.getByRole('radiogroup', { name: 'Quién ganó' })).getByRole('radio', { name });
 const sheet = (name) => within(screen.getByRole('dialog', { name }));
 const closed = (name) => waitFor(() => expect(screen.queryByRole('dialog', { name })).toBeNull());
+/** La pareja de la ronda guardada (sin `pair`: las dos vecinas se juntan), con el monto de Koki. */
+const bets = (amount = 20) => `Editar Koki ${amount} contra Mario 16`;
 const previews = () => post.mock.calls.filter(([url]) => url.endsWith('/preview')).map(([, body]) => body);
 const step = () => screen.getByRole('list', { name: 'Pasos' }).querySelector('[aria-current="step"]').textContent;
 const checkbox = () => screen.getByRole('checkbox');
@@ -123,7 +125,7 @@ const height = (element) => getComputedStyle(element).minHeight;
 /** Abre la pelea y espera el paso «Revisar». */
 async function review() {
   open();
-  await screen.findByRole('button', { name: /^Editar Koki/ });
+  await screen.findAllByRole('button', { name: /^Editar Koki/ });
 }
 async function toConfirm() {
   await user.click(button('Vista previa'));
@@ -133,9 +135,10 @@ async function confirm() {
   await user.click(checkbox());
   await user.click(confirmButton());
 }
+/** Cambia el monto de la primera apuesta del renglón. */
 async function changeAmount(row, amount) {
   await user.click(button(row));
-  const field = sheet('Corregir apuesta').getByRole('textbox', { name: 'Monto' });
+  const [field] = sheet('Corregir apuesta').getAllByRole('textbox', { name: 'Monto' });
   await user.clear(field);
   await user.type(field, amount);
   await user.click(sheet('Corregir apuesta').getByRole('button', { name: 'Listo' }));
@@ -155,16 +158,21 @@ describe('S12 · paso 1, Revisar', () => {
     expect(screen.queryByTestId('form-footer')).toBeNull();
   });
 
-  it('las apuestas guardadas, sin pareja, se ven en renglones y se editan una por una', async () => {
+  it('las apuestas guardadas, sin `pair`, se ven de a dos; se editan una por una y se quitan de a dos', async () => {
+    const more = (bettor, selectedColor, amount) => ({ ...entry(bettor, selectedColor, amount), id: `e2-${bettor.id}` });
+    current = roundData({ entries: [entry(koki, 'AZUL', 20), entry(mario, 'BLANCO', 16), more(koki, 'AZUL', 5), more(mario, 'BLANCO', 4)] });
     await review();
-    expect(screen.getByRole('heading', { name: /^2 apuestas/ })).toBeTruthy();
-    await changeAmount('Editar Koki 20', '25');
-    expect(button('Editar Koki 25')).toBeTruthy();
-    await user.click(button('Editar Mario 16'));
-    await user.click(sheet('Corregir apuesta').getByRole('button', { name: 'Quitar apostador 2' }));
-    await waitFor(() => expect(queryButton('Editar Mario 16')).toBeNull());
+    expect(screen.getByRole('heading', { name: /^2 parejas/ })).toBeTruthy();
+    await changeAmount(bets(), '25');
+    expect(button(bets(25))).toBeTruthy();
+    await user.click(button('Editar Koki 5 contra Mario 4'));
+    await user.click(sheet('Corregir apuesta').getByRole('button', { name: 'Quitar esta pareja' }));
+    await waitFor(() => expect(queryButton('Editar Koki 5 contra Mario 4')).toBeNull());
     await toConfirm();
-    expect(previews()[0].entries).toEqual([expect.objectContaining({ bettorId: 'k', amountBet: 25, phone: koki.phone })]);
+    expect(previews()[0].entries).toEqual([
+      expect.objectContaining({ bettorId: 'k', amountBet: 25, phone: koki.phone, pair: 1 }),
+      expect.objectContaining({ bettorId: 'm', amountBet: 16, phone: mario.phone, pair: 1 }),
+    ]);
   });
 
   it('se cambian la región, el número de pelea, la moneda y el cambio', async () => {
@@ -181,7 +189,7 @@ describe('S12 · paso 1, Revisar', () => {
 
   it('el botón dice lo que falta antes de la vista previa', async () => {
     await review();
-    await changeAmount('Editar Koki 20', '{Backspace}');
+    await changeAmount(bets(), '{Backspace}');
     expect(queryButton('Vista previa')).toBeNull();
     await user.click(button('Resolver 1 pendiente'));
     expect(document.activeElement.textContent).toContain('Falta resolver 1 cosa');
@@ -273,14 +281,14 @@ describe('S12 · paso 2, Confirmar', () => {
 describe('S12 · volver y cambiar', () => {
   it('volver a Revisar no pierde lo cambiado ni el motivo', async () => {
     await review();
-    await changeAmount('Editar Koki 20', '25');
+    await changeAmount(bets(), '25');
     await toConfirm();
     await user.type(reason(), 'monto');
     await user.click(checkbox());
     await user.click(button('Volver al paso anterior'));
     expect(step()).toBe('Revisar');
     expect(queryButton('Confirmar edición')).toBeNull();
-    expect(button('Editar Koki 25')).toBeTruthy();
+    expect(button(bets(25))).toBeTruthy();
     await toConfirm();
     expect(reason().value).toBe('monto');
     expect(checkbox().checked).toBe(false);
@@ -305,16 +313,16 @@ describe('S12 · volver y cambiar', () => {
     const screenSize = turningScreen();
     restoreScreen.push(screenSize.restore);
     await review();
-    await changeAmount('Editar Koki 20', '25');
+    await changeAmount(bets(), '25');
     screenSize.turn(false);
     expect(screen.getAllByRole('textbox', { name: 'Monto' }).map((input) => input.value)).toEqual(['25', '16']);
     screenSize.turn(true);
-    expect(button('Editar Koki 25')).toBeTruthy();
+    expect(button(bets(25))).toBeTruthy();
   });
 
   it('salir con cambios pregunta antes; sin cambios sale directo', async () => {
     await review();
-    await changeAmount('Editar Koki 20', '25');
+    await changeAmount(bets(), '25');
     await user.click(button('Volver al historial'));
     const question = sheet('¿Salir sin guardar los cambios?');
     expect(height(question.getByRole('button', { name: 'Salir' }))).toBe('44px');
@@ -356,7 +364,7 @@ describe('S11/S12 · avisos al guardar', () => {
     const reload = alert.getByRole('button', { name: 'Recargar ronda' });
     expect(height(reload)).toBe('44px');
     await user.click(reload);
-    expect(await screen.findByRole('button', { name: 'Editar Koki 50' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: bets(50) })).toBeTruthy();
     expect(step()).toBe('Revisar');
   });
 
@@ -369,7 +377,7 @@ describe('S11/S12 · avisos al guardar', () => {
     current = roundData({ revision: 2, entries: [entry(koki, 'AZUL', 50), entry(mario, 'BLANCO', 16)] });
     await user.click(confirmButton());
     expect((await screen.findByTestId('maybe-saved')).textContent).toMatch(/puede que tu corrección ya esté guardada/);
-    expect(await screen.findByRole('button', { name: 'Editar Koki 50' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: bets(50) })).toBeTruthy();
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
   });
 
@@ -417,7 +425,7 @@ describe('S11/S12 · girar y teléfonos que no sirven', () => {
     const screenSize = turningScreen();
     restoreScreen.push(screenSize.restore);
     await review();
-    await changeAmount('Editar Koki 20', '25');
+    await changeAmount(bets(), '25');
     await toConfirm();
     await user.type(reason(), 'monto mal');
     screenSize.turn(false);

@@ -159,17 +159,19 @@ describe('contrato con el backend', () => {
 
 describe('modo demo', () => {
   const body = (entries, extra = {}) => ({ region: 'CUBA', currency: 'USD', winnerColor: 'AZUL', entries, ...extra });
-  const bet = (amountBet, extra = {}) => ({ bettorId: 'k', bettorName: 'Koki', phone: koki.phone, selectedColor: 'AZUL', amountBet, amountCurrency: 'USD', ...extra });
+  const bet = (amountBet, extra = {}) => ({ bettorId: 'k', bettorName: 'Koki', phone: koki.phone, selectedColor: 'AZUL', amountBet, amountCurrency: 'USD', pair: 1, ...extra });
+  // El contrario de cada apuesta, con un teléfono sin WhatsApp: no suma mensajes
+  const rival = (amountBet, extra = {}) => bet(amountBet, { bettorId: null, bettorName: 'Rival', phone: '5550000', selectedColor: 'BLANCO', ...extra });
   const texts = (data) => buildMessages(normalizeRound({ ...settle(validateRoundBody(data)), fightNumber: 1, fightDate: '2026-12-25' })).map((m) => m.text);
 
   it('un solo mensaje por persona, con el total de sus apuestas', () => {
-    expect(texts(body([bet(20), bet(100)]))).toEqual(['KOKI PELEA 1 GANAS $114 USD ✅']);
+    expect(texts(body([bet(20), rival(20), bet(100, { pair: 2 }), rival(100, { pair: 2 })]))).toEqual(['KOKI PELEA 1 GANAS $114 USD ✅']);
   });
 
   it('escribe en la moneda elegida, con el cambio de la pelea', () => {
-    expect(texts(body([bet(20, { messageCurrency: 'CUP' })], { exchangeRate: 400 }))).toEqual(['KOKI PELEA 1 GANAS 7,600 CUP ✅']);
-    expect(texts(body([bet(20, { messageCurrency: 'USD' })], { currency: 'CUP', exchangeRate: 400 }))).toEqual(['KOKI PELEA 1 GANAS $19 USD ✅']);
-    expect(() => validateRoundBody(body([bet(20)], { exchangeRate: 400 }))).toThrow();
-    expect(() => validateRoundBody(body([bet(20, { messageCurrency: 'CUP' })]))).toThrow();
+    expect(texts(body([bet(20, { messageCurrency: 'CUP' }), rival(20)], { exchangeRate: 400 }))).toEqual(['KOKI PELEA 1 GANAS 7,600 CUP ✅']);
+    expect(texts(body([bet(20, { messageCurrency: 'USD' }), rival(20)], { currency: 'CUP', exchangeRate: 400 }))).toEqual(['KOKI PELEA 1 GANAS $19 USD ✅']);
+    expect(() => validateRoundBody(body([bet(20), rival(20)], { exchangeRate: 400 }))).toThrow('exchangeRate solo se permite');
+    expect(() => validateRoundBody(body([bet(20, { messageCurrency: 'CUP' }), rival(20)]))).toThrow('exchangeRate es obligatorio');
   });
 });

@@ -18,7 +18,7 @@ import {
 import { bettorHistory, createBettor, fightBalances, isFightNumberTaken, listBettors, matchesSearch, parseList, pickFightNumber, resolveBettors, updateBettor } from './mockBettors';
 import { buildMessages, describeMessages, phoneKey } from './mockMessages';
 import * as whatsapp from './mockWhatsapp';
-import { ApiError, countMessages, diffMessages, settle, validateRoundBody, validationError } from './mockEngine';
+import { ApiError, countMessages, diffMessages, messageType, resolvePhones, settle, validateRoundBody, validationError } from './mockEngine';
 import { CURRENCIES, MAX_PHOTO_MB, PHOTO_TYPES, REASON_MAX } from '@/config/app';
 import { round2 } from '@/utils/format';
 import { normalizeRound } from '@/api/normalizers';
@@ -406,13 +406,15 @@ function fixPhone(config, id, entryId) {
   const moves = (entry) => entry === target || sharesMessage(entry, target);
   if (round.entries.some((entry) => moves(entry) && entry.whatsappStatus === 'SENT')) throw new ApiError(409, 'ALREADY_SENT', 'La jugada ya se envió: el teléfono no se puede corregir');
 
-  // Se vuelve a liquidar con el número nuevo: puede cambiar quién "se vira" y si el teléfono sirve
-  const { entries } = settle({ ...round, entries: round.entries.map((entry) => ({ ...entry, amountBet: entry.rawAmount, phone: moves(entry) ? phone : entry.phone })) });
+  // Con el número nuevo puede cambiar quién "se vira" y si el teléfono sirve. La plata guardada no se toca.
+  const numbers = round.entries.map((entry) => ({ phone: moves(entry) ? phone : entry.phone, selectedColor: entry.selectedColor }));
+  const resolved = resolvePhones(round.region, numbers);
   const updated = saveRound({
     ...round,
     revision: round.revision + (phone === target.phone ? 0 : 1),
     entries: round.entries.map((entry, index) => {
-      const next = { ...entry, ...entries[index] };
+      const { phoneE164, sendable, switched } = resolved[index];
+      const next = { ...entry, phone: numbers[index].phone, phoneE164, sendable, whatsappType: messageType(switched, entry.status === 'WON') };
       if (!moves(entry)) return next;
       return next.sendable ? { ...next, ...queuedNow() } : { ...next, whatsappStatus: 'FAILED', whatsappError: 'invalid_phone' };
     }),

@@ -38,6 +38,7 @@ import { formatDateTime, plural, shortId } from '@/utils/format';
 import { choicesOf } from '@/utils/messageCurrency';
 import { DEFAULT_REGION, REGIONS } from '@/utils/regions';
 
+const UNPAIRED = 'Esta pelea se guardó sin parejas: revisa contra quién va cada apuesta antes de guardar.';
 const STALE_MESSAGE = 'La ronda cambió mientras la editabas: recarga la ronda para ver la última versión y vuelve a aplicar tus cambios.';
 const PREVIEW_CHANGED =
   'No se guardó nada: mientras revisabas se guardó otra pelea y los mensajes ya no eran los que viste. Aquí están los nuevos; revísalos y vuelve a confirmar.';
@@ -77,6 +78,7 @@ const toInitial = (round) => ({
     amount: amountText(op.rawAmount, op.rawCurrency ?? DEFAULT_CURRENCY),
     currency: op.rawCurrency ?? DEFAULT_CURRENCY,
     side: op.side,
+    pair: op.pair,
   })),
 });
 
@@ -389,6 +391,13 @@ function EditorWorkspace({ round, onReload, onMaybeSaved }) {
       {/* El aviso de guardado también se ve en el paso 1 (p. ej. al volver a editar tras un 409) */}
       {!compact && step === 0 && alertNode}
 
+      {/* Las parejas de una ronda de antes las arma el editor: son una propuesta */}
+      {step === 0 && round.operations.some((op) => op.pair == null) && (
+        <Alert severity="info" variant="outlined">
+          {UNPAIRED}
+        </Alert>
+      )}
+
       {/* El editor sigue montado (oculto) en el paso 2: al "Volver a editar" conserva todo lo escrito */}
       {/* overflow: clip recorta igual que hidden, pero deja que el pie del formulario se fije a la pantalla */}
       <GlassCard elevation={0} sx={compact ? PHONE_CARD : { p: { xs: 2, sm: 3 }, overflow: 'clip', display: step === 0 ? 'block' : 'none' }}>
@@ -401,7 +410,7 @@ function EditorWorkspace({ round, onReload, onMaybeSaved }) {
           initial={initial}
           agenda={agenda}
           title="Apuestas de la ronda"
-          subtitle="Corrige la región, la moneda y el cambio, el color ganador o las apuestas (puedes agregar y quitar) y mira la vista previa antes de guardar."
+          subtitle="Corrige la región, la moneda y el cambio, el color ganador o las apuestas (se agregan y quitan de a dos) y mira la vista previa antes de guardar."
           submitLabel="Vista previa"
           submitIcon={<VisibilityRounded />}
           describeError={(error) => describeSaveError(error).message}

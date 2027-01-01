@@ -91,6 +91,11 @@ export default function PhoneMessages({ result, disabled, onChooseCurrency, onEd
             >
               <Box component="span" sx={{ minWidth: 0, overflowWrap: 'anywhere', fontSize: '1rem' }}>
                 {item.name}
+                {item.against.length > 0 && (
+                  <Box component="span" sx={{ display: 'block', fontSize: 13, color: 'text.secondary' }}>
+                    Contra {item.against.join(', ')}
+                  </Box>
+                )}
                 {item.virado && (
                   <Box component="span" sx={{ display: 'block', fontSize: 13, color: 'warning.main' }}>
                     {VIRADO_LABEL}

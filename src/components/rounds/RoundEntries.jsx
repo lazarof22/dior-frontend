@@ -23,6 +23,7 @@ import { colors } from '@/theme/palette';
 import { describeWhatsappError } from '@/utils/whatsappErrors';
 import { MESSAGE_TYPE_LABEL } from '@/utils/whatsappMessages';
 import { formatMoney, formatSigned, plural } from '@/utils/format';
+import { opponentsOf } from '@/utils/pairs';
 
 const PAGE = 50; // jugadas que se pintan de una vez (una ronda puede tener cientos)
 
@@ -76,7 +77,7 @@ export function whatsappSummary(operations) {
 }
 
 /**
- * Jugadas de una ronda guardada (historial): nombre, teléfono, lado, el monto real en la moneda de la ronda y,
+ * Jugadas de una ronda guardada (historial): nombre, teléfono, contra quién fue, lado, el monto real en la moneda de la ronda y,
  * si se convirtió, los dólares que escribió el operador, resultado (GANÓ / PERDIÓ), formato del mensaje (Ganó / Perdió /
  * Se viró) y el estado del WhatsApp (Pendiente / Enviado / Falló / Sin WhatsApp) con su error si lo hubo.
  *
@@ -88,6 +89,7 @@ export default function RoundEntries({ round, region, onResend, onFixPhone }) {
   const [limit, setLimit] = useState(PAGE);
   const summary = useMemo(() => whatsappSummary(operations), [operations]);
   const isCup = currency === 'CUP';
+  const opponents = useMemo(() => opponentsOf(operations), [operations]);
   const visible = operations.slice(0, limit);
 
   const [resending, setResending] = useState(false);
@@ -191,6 +193,11 @@ export default function RoundEntries({ round, region, onResend, onFixPhone }) {
                     </Tooltip>
                   )}
                 </Stack>
+                {opponents.has(op.id) && (
+                  <Typography variant="caption" sx={{ display: 'block', fontWeight: 600, overflowWrap: 'anywhere' }}>
+                    Contra {opponents.get(op.id).name}
+                  </Typography>
+                )}
               </Box>
 
               {/* Cuánto: el monto real y, si se convirtió, los dólares escritos */}

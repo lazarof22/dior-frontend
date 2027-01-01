@@ -15,6 +15,7 @@ import { SideDot } from '@/components/common/SideSelector';
 import { BANK_RATE } from '@/config/app';
 import { colors } from '@/theme/palette';
 import { formatMoney, formatRate, formatSigned, initials } from '@/utils/format';
+import { opponentsOf, PAIR_RULE } from '@/utils/pairs';
 
 export const pct = (rate) => `${Math.round(rate * 100)}%`;
 
@@ -46,8 +47,8 @@ export function currencyLabel({ currency, exchangeRate }) {
 
 /**
  * Liquidación de una ronda tal como la devuelve el backend (`calculate` o `edit/preview`):
- * cabecera con ganador y moneda, totales, aviso de solvencia, lista de jugadas (monto escrito vs monto real,
- * GANÓ / PERDIÓ / "Se viró") y Ganancia del Banco. Los importes están en la moneda de la ronda.
+ * cabecera con ganador y moneda, totales, aviso de solvencia, la regla, lista de jugadas (contra quién va, monto
+ * escrito vs monto real, GANÓ / PERDIÓ / "Se viró") y Ganancia del Banco. Los importes están en la moneda de la ronda.
  * Lo usan la previsualización de "Nueva pelea" y la de "Editar ronda".
  */
 export default function SettlementView({ settlement, region, title, subtitle, headingLevel = 'h3' }) {
@@ -55,6 +56,7 @@ export default function SettlementView({ settlement, region, title, subtitle, he
   const money = (value) => formatMoney(value, currency);
   const winners = operations.filter((o) => o.won).length;
   const isCup = currency === 'CUP';
+  const opponents = opponentsOf(operations);
 
   return (
     <Box>
@@ -100,6 +102,12 @@ export default function SettlementView({ settlement, region, title, subtitle, he
           <strong>Esta ronda paga más de lo que recauda.</strong> Margen neto: {formatSigned(netMargin, netMargin < 0 ? '-' : '+', currency)}.
           Revisa los montos y el color ganador antes de continuar; no se bloquea nada.
         </Alert>
+      )}
+
+      {opponents.size > 0 && (
+        <Typography variant="body2" sx={{ mb: 1.5, color: 'text.secondary' }}>
+          {PAIR_RULE}
+        </Typography>
       )}
 
       {/* minmax(0, 1fr): evita que una fila ancha ensanche la columna y se salga del diálogo en móvil */}
@@ -165,6 +173,11 @@ export default function SettlementView({ settlement, region, title, subtitle, he
               <Typography variant="caption" noWrap sx={{ display: 'block', color: 'text.secondary' }}>
                 {op.phone} · {region.sideLabels[op.side] ?? op.side}
               </Typography>
+              {opponents.has(op.id) && (
+                <Typography variant="caption" sx={{ display: 'block', fontWeight: 600, overflowWrap: 'anywhere' }}>
+                  Contra {opponents.get(op.id).name} · apostó {money(opponents.get(op.id).amount)}
+                </Typography>
+              )}
             </Box>
 
             <Box
@@ -241,7 +254,7 @@ export default function SettlementView({ settlement, region, title, subtitle, he
             Ganancia del Banco ({pct(BANK_RATE)})
           </Typography>
           <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-            Retenido de {winners} {winners === 1 ? 'ganador' : 'ganadores'} en esta apuesta
+            De lo que perdieron los contrarios de {winners} {winners === 1 ? 'ganador' : 'ganadores'}
           </Typography>
         </Box>
         <Typography sx={{ fontSize: { xs: 26, sm: 32 }, fontWeight: 800, color: colors.mint, fontVariantNumeric: 'tabular-nums' }}>

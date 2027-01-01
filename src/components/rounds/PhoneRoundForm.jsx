@@ -11,7 +11,7 @@ import PhoneListStep from './PhoneListStep';
 import PhoneReviewStep from './PhoneReviewStep';
 import WinnerCards from './WinnerCards';
 import pendingItems from './phonePending';
-import { isBlank } from './roundRows';
+import { isBlank, withMates } from './roundRows';
 import { LINK_BUTTON, MAIN_BUTTON } from './phoneStyles';
 
 /**
@@ -31,7 +31,7 @@ export default function PhoneRoundForm({ form, phone, onRegionChange }) {
 
   const closeBet = () => {
     // Una apuesta recién agregada en la que no se escribió nada no se queda a medias
-    if (sheet.added) rows.filter((row) => sheet.ids.includes(row.id) && isBlank(row)).forEach((row) => removeRow(row.id));
+    if (sheet.added && withMates(rows, sheet.ids).every(isBlank)) removeRow(sheet.ids[0]);
     close();
   };
   const contact = sheet?.type === 'contact' ? pending.find((item) => item.id === sheet.id) : null;

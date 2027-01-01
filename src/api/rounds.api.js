@@ -36,7 +36,7 @@ export function newIdempotencyKey() {
 
 /**
  * Cuerpo común de `preview`, de `edit/preview` y de `PUT`, y base de `distribute`.
- * `request` = { region, winner, currency, exchangeRate, fightNumber, bettors: [{ bettorId, name, phone, side, amount, currency, messageCurrency }] }.
+ * `request` = { region, winner, currency, exchangeRate, fightNumber, bettors: [{ bettorId, name, phone, side, amount, currency, pair, messageCurrency }] }.
  * `bettorId` es el apostador de la agenda (el backend toma de ahí nombre y teléfono) y falta en las rondas
  * anteriores a ella; sin `fightNumber` el backend usa el siguiente del día. El resto,
  * con `amount` tal como lo escribió el operador, `currency` la moneda de ese monto (USD si falta) y
@@ -63,6 +63,7 @@ function toRoundBody({ region, winner, bettors, currency, exchangeRate, fightNum
     selectedColor: upper(bettor?.side),
     amountBet: round2(toNumber(bettor?.amount)),
     amountCurrency: toCurrency(bettor?.currency),
+    pair: bettor?.pair, // las dos apuestas enfrentadas comparten número
     ...(toldInOther(bettor) ? { messageCurrency: bettor.messageCurrency } : {}),
   }));
   return body;

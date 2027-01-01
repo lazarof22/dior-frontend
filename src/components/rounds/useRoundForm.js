@@ -1,15 +1,33 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getErrorMessage } from '@/api/axiosClient';
 import { updateBettor } from '@/api/bettors.api';
-import { DEFAULT_CURRENCY } from '@/config/app';
+import { DEFAULT_CURRENCY, MAX_ENTRIES } from '@/config/app';
 import { nameKey } from '@/utils/bettorName';
 import { amountInCup, parseAmount, parseRate, readLastRate, saveLastRate } from '@/utils/exchange';
 import { formatTyped } from '@/utils/format';
 import { composePhone } from '@/utils/phoneInput';
-import { SIDE_KEYS } from '@/utils/regions';
 import { viradoFlags } from '@/utils/virado';
 import { EMPTY_LIST } from './PasteListBox';
-import { doubtfulLines, draftRow, fightNumberError, isBlank, listRow, newRow, opposite, rowPhone, savedRow, validateRow, withCurrentBettor } from './roundRows';
+import {
+  doubtfulLines,
+  draftRow,
+  fightNumberError,
+  isBlank,
+  listRow,
+  newPair,
+  newPairId,
+  newRow,
+  NO_OPPONENT,
+  opposite,
+  pairNumbers,
+  pairUp,
+  rowPhone,
+  savedRow,
+  unpairedIds,
+  validateRow,
+  withCurrentBettor,
+  withMates,
+} from './roundRows';
 
 /**
  * Todo lo que sabe el editor de una pelea, sin nada de cómo se ve: filas, ganador, moneda y cambio, la lista pegada,
@@ -19,10 +37,10 @@ import { doubtfulLines, draftRow, fightNumberError, isBlank, listRow, newRow, op
 export default function useRoundForm({ region, initial, agenda, disabled = false, describeError, onSubmit, onChange, draft, onDraft }) {
   const [storedRows, setRows] = useState(() =>
     draft
-      ? draft.rows.map(draftRow)
+      ? pairUp(draft.rows.map(draftRow))
       : initial?.rows?.length
-      ? initial.rows.map((row) => savedRow(row, region.code))
-      : SIDE_KEYS.map((side) => newRow(side, { manual: !agenda })),
+      ? pairUp(initial.rows.map((row) => savedRow(row, region.code)))
+      : newPair({ manual: !agenda }),
   );
   const [winner, setWinner] = useState(draft?.winner ?? initial?.winner ?? '');
   const [chosenCurrency, setChosenCurrency] = useState(draft?.chosenCurrency ?? initial?.currency ?? DEFAULT_CURRENCY);
@@ -43,7 +61,7 @@ export default function useRoundForm({ region, initial, agenda, disabled = false
   // El botón está siempre a la vista, pero el dato que falta puede no estarlo: se lleva al operador hasta él
   useEffect(() => {
     if (!attempts) return;
-    const field = formRef.current?.querySelector('input[aria-invalid="true"]:not([aria-hidden])');
+    const field = formRef.current?.querySelector('input[aria-invalid="true"]:not([aria-hidden]), [data-alone]');
     if (field) field.focus();
     else issuesRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
   }, [attempts]);
@@ -68,7 +86,11 @@ export default function useRoundForm({ region, initial, agenda, disabled = false
   const rateParsed = useMemo(() => parseRate(rate), [rate]);
   const showRateError = needsRate && !rateParsed.ok && (submitted || rate.trim() !== '');
 
-  const rowErrors = useMemo(() => Object.fromEntries(rows.map((r) => [r.id, validateRow(r, region.code)])), [rows, region.code]);
+  // Sin contrario no hay cuánto ganar: va primero, antes que lo que falte en la fila
+  const rowErrors = useMemo(() => {
+    const alone = unpairedIds(rows);
+    return Object.fromEntries(rows.map((r) => [r.id, { ...(alone.has(r.id) ? { pair: NO_OPPONENT } : {}), ...validateRow(r, region.code) }]));
+  }, [rows, region.code]);
   // Lo que viaja: el número completo, o el guardado tal cual si nadie lo tocó (reescribirlo contaría como un
   // cambio y reenviaría su mensaje). Si cambia la región va completo: un número local pasaría a ser de otro país.
   const phones = useMemo(() => rows.map((r) => (!r.manual ? (r.bettor?.phone ?? '') : r.savedPhone && r.savedRegion === region.code ? r.savedPhone : composePhone(rowPhone(r, region.code)))), [rows, region.code]);
@@ -108,30 +130,55 @@ export default function useRoundForm({ region, initial, agenda, disabled = false
   const suggestRate = () => {
     if (!rate.trim()) setRate(readLastRate());
   };
+  /** Tocar una pareja que vino de la lista es corregirla: leer la lista otra vez lo perdería. */
+  const noteCorrected = (id) => {
+    if (withMates(rows, [id]).some((r) => r.source)) setListCorrected(true);
+  };
   const updateRow = (id, patch) => {
     if (patch.currency === 'CUP' || (patch.currency && isCup)) suggestRate();
-    setRows((rs) => rs.map((r) => (r.id === id ? { ...r, ...patch } : r)));
-    if (rows.find((r) => r.id === id)?.source) setListCorrected(true);
+    setRows((rs) => {
+      const pair = rs.find((r) => r.id === id)?.pair;
+      return rs.map((r) => {
+        if (r.id === id) return { ...r, ...patch };
+        // Cambiar de lado a uno cambia al otro: siempre van enfrentados
+        return patch.side && r.pair === pair ? { ...r, side: opposite(patch.side) } : r;
+      });
+    });
+    noteCorrected(id);
     touch();
   };
+  /** Agrega una pareja; devuelve los ids de sus dos filas. */
   const addRow = () => {
     const last = rows[rows.length - 1];
-    const added = newRow(opposite(last?.side ?? 'AZUL'), { manual: !agenda, ...(last ? { currency: last.currency } : {}) });
-    setRows((rs) => [...rs, added]);
+    const added = newPair({ manual: !agenda, ...(last ? { currency: last.currency } : {}) });
+    setRows((rs) => [...rs, ...added]);
+    setAddedId(added[0].id);
+    touch();
+    return added.map((r) => r.id);
+  };
+  /** Solo a una fila que quedó sola se le puede agregar su contrario. */
+  const canAddOpponent = (row) => rows.length < MAX_ENTRIES && withMates(rows, [row.id]).length === 1;
+  const addOpponent = (id) => {
+    const row = rows.find((r) => r.id === id);
+    const added = newRow(opposite(row.side), { pair: row.pair, manual: row.manual, currency: row.currency });
+    setRows((rs) => rs.flatMap((r) => (r.id === id ? [r, added] : [r])));
     setAddedId(added.id);
+    noteCorrected(id);
     touch();
-    return added.id;
   };
+  /** Si quitar esta fila (y su pareja) deja alguna apuesta. */
+  const canRemove = (id) => {
+    const own = withMates(rows, [id]).length;
+    return own > 0 && rows.length > own;
+  };
+  /** Se quita la pareja entera; siempre queda al menos una. */
   const removeRow = (id) => {
-    setRows((rs) => (rs.length > 1 ? rs.filter((r) => r.id !== id) : rs));
-    if (rows.find((r) => r.id === id)?.source) setListCorrected(true);
-    touch();
-  };
-  /** Varias filas a la vez (una pareja entera); siempre queda al menos una. */
-  const removeRows = (ids) => {
-    if (rows.every((r) => ids.includes(r.id))) return;
-    setRows((rs) => rs.filter((r) => !ids.includes(r.id)));
-    if (rows.some((r) => ids.includes(r.id) && r.source)) setListCorrected(true);
+    if (!canRemove(id)) return;
+    setRows((rs) => {
+      const pair = rs.find((r) => r.id === id)?.pair;
+      return rs.filter((r) => r.pair !== pair);
+    });
+    noteCorrected(id);
     touch();
   };
   /** Un apostador que se corrigió en la agenda (su teléfono): vale para todas sus filas. */
@@ -170,9 +217,15 @@ export default function useRoundForm({ region, initial, agenda, disabled = false
   const handleList = async (list, listCurrency) => {
     if (listCorrected && !(await new Promise((answer) => setReplacing({ answer })))) return false;
     if (listCurrency === 'CUP') suggestRate();
-    const fromList = list.pairs.flatMap((pair) => [listRow(pair, 'AZUL', pair.up, listCurrency), listRow(pair, 'BLANCO', pair.down, listCurrency)]);
+    const fromList = list.pairs.flatMap((line) => {
+      const pairId = newPairId();
+      return [listRow(line, 'AZUL', line.up, listCurrency, pairId), listRow(line, 'BLANCO', line.down, listCurrency, pairId)];
+    });
     setRows((rs) => {
-      const next = [...rs.filter((r) => !r.source && !isBlank(r)), ...fromList];
+      // Lo cargado a mano se conserva de a parejas: con un lado escrito, queda entera
+      const byHand = new Set(rs.filter((r) => !r.source && !isBlank(r)).map((r) => r.pair));
+      const fromBefore = new Set(rs.filter((r) => r.source).map((r) => r.pair));
+      const next = [...rs.filter((r) => byHand.has(r.pair) && !fromBefore.has(r.pair)), ...fromList];
       return next.length > 0 ? next : rs;
     });
     setIssues(list.issues.map((issue) => ({ ...issue, currency: listCurrency })));
@@ -194,12 +247,15 @@ export default function useRoundForm({ region, initial, agenda, disabled = false
   };
   const loadByHand = (issue) => {
     const source = `Línea ${issue.line}: ${issue.raw}`;
-    const pair = SIDE_KEYS.map((side) => newRow(side, { source, currency: issue.currency }));
-    setRows((rs) => [...rs.filter((r) => r.source || !isBlank(r)), ...pair]);
-    setAddedId(pair[0].id);
+    const added = newPair({ source, currency: issue.currency });
+    setRows((rs) => {
+      const used = new Set(rs.filter((r) => r.source || !isBlank(r)).map((r) => r.pair));
+      return [...rs.filter((r) => used.has(r.pair)), ...added];
+    });
+    setAddedId(added[0].id);
     closeIssue(issue);
     touch();
-    return pair.map((r) => r.id);
+    return added.map((r) => r.id);
   };
 
   const chooseWinner = (side) => {
@@ -224,14 +280,13 @@ export default function useRoundForm({ region, initial, agenda, disabled = false
     touch();
   };
 
-  const emptySide = SIDE_KEYS.find((side) => totals.count[side] === 0);
-
   const handleSubmit = async () => {
     setAttempts((n) => n + 1);
     setApiError(null);
     const hasRowErrors = Object.values(rowErrors).some((e) => Object.keys(e).length > 0);
     if (hasRowErrors || !winner || (needsRate && !rateParsed.ok) || issues.length > 0 || fightNumberError(fightNumber)) return;
 
+    const numbers = pairNumbers(rows);
     const request = {
       region: region.code,
       winner,
@@ -246,6 +301,7 @@ export default function useRoundForm({ region, initial, agenda, disabled = false
         amount: parsed[i].value, // monto real en `currency`: los pesos ya multiplicados por mil
         currency: r.currency,
         side: r.side,
+        pair: numbers[i],
       })),
     };
 
@@ -264,13 +320,13 @@ export default function useRoundForm({ region, initial, agenda, disabled = false
 
   return {
     agenda, region, busy, loading, apiError,
-    rows, rowErrors, phones, virados, parsed, converted, totals, doubtful, emptySide,
+    rows, rowErrors, phones, virados, parsed, converted, totals, doubtful,
     winner, winnerFromList, roosterOf, winnerName, chooseWinner,
     currency, isCup, hasPesos, needsRate, rate, rateParsed, showRateError, chooseCurrency, changeRate,
     fightNumber, changeFightNumber,
     listBox, changeListBox, issues, closeIssue, loadByHand, handleList, replacing, answerReplace,
     submitted, addedId, adding, setAdding, handleBettorAdded, replaceBettor,
-    updateRow, addRow, removeRow, removeRows, resolveName, pickSuggestion,
+    updateRow, addRow, canAddOpponent, addOpponent, canRemove, removeRow, resolveName, pickSuggestion,
     handleSubmit, touch, formRef, issuesRef,
   };
 }

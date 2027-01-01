@@ -88,14 +88,13 @@ describe('moneda de cada monto en el formulario', () => {
     expect(request).not.toHaveProperty('exchangeRate');
   });
 
-  it('una fila nueva hereda la moneda de la anterior y USD vuelve a poder elegirse sin montos en pesos', async () => {
+  it('una pareja nueva hereda la moneda de la anterior y USD vuelve a poder elegirse sin montos en pesos', async () => {
     const { user } = setup();
     await pickCurrency(user, 2, 'CUP');
     await user.click(screen.getByRole('button', { name: 'Agregar apuesta' }));
-    expect(row(3).getByRole('combobox', { name: /Moneda del monto/ }).textContent).toContain('CUP');
+    for (const index of [3, 4]) expect(row(index).getByRole('combobox', { name: /Moneda del monto/ }).textContent).toContain('CUP');
 
-    await pickCurrency(user, 2, 'USD');
-    await pickCurrency(user, 3, 'USD');
+    for (const index of [2, 3, 4]) await pickCurrency(user, index, 'USD');
     expect(screen.getByRole('button', { name: 'USD' }).disabled).toBe(false);
   });
 
@@ -107,8 +106,10 @@ describe('moneda de cada monto en el formulario', () => {
     await pickCurrency(user, 2, 'USD');
     expect(roundIsUsd()).toBe(true);
 
-    await pickCurrency(user, 2, 'CUP');
-    await user.click(screen.getByRole('button', { name: 'Quitar apostador 2' }));
+    await user.click(screen.getByRole('button', { name: 'Agregar apuesta' }));
+    await pickCurrency(user, 4, 'CUP');
+    expect(roundIsUsd()).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Quitar apostador 4 y su contrario' }));
     expect(roundIsUsd()).toBe(true);
   });
 
@@ -201,8 +202,8 @@ describe('moneda de cada monto en la API', () => {
 
 describe('modo demo con montos en las dos monedas', () => {
   const body = (entries, extra = {}) => ({ region: 'CUBA', currency: 'CUP', winnerColor: 'AZUL', entries, ...extra });
-  const ana = { bettorName: 'Ana', phone: '53512345', selectedColor: 'AZUL', amountBet: 20, amountCurrency: 'USD' };
-  const beto = { bettorName: 'Beto', phone: '53512346', selectedColor: 'BLANCO', amountBet: 5000, amountCurrency: 'CUP' };
+  const ana = { bettorName: 'Ana', phone: '53512345', selectedColor: 'AZUL', amountBet: 20, amountCurrency: 'USD', pair: 1 };
+  const beto = { bettorName: 'Beto', phone: '53512346', selectedColor: 'BLANCO', amountBet: 5000, amountCurrency: 'CUP', pair: 1 };
 
   it('convierte solo los dólares, igual que el backend', () => {
     const result = settle(validateRoundBody(body([ana, beto], { exchangeRate: 400 })));
@@ -211,8 +212,9 @@ describe('modo demo con montos en las dos monedas', () => {
   });
 
   it('acepta solo pesos sin cambio y rechaza pesos en una ronda en USD', () => {
-    expect(settle(validateRoundBody(body([beto]))).totalMoved).toBe(5000);
+    const rita = { ...beto, bettorName: 'Rita', selectedColor: 'AZUL' };
+    expect(settle(validateRoundBody(body([rita, beto]))).totalMoved).toBe(10_000);
     expect(() => validateRoundBody(body([ana, beto]))).toThrow('exchangeRate es obligatorio');
-    expect(() => validateRoundBody(body([beto], { currency: 'USD' }))).toThrow('solo se permite con currency CUP');
+    expect(() => validateRoundBody(body([rita, beto], { currency: 'USD' }))).toThrow('solo se permite con currency CUP');
   });
 });

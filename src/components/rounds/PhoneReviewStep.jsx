@@ -47,7 +47,7 @@ function WinnerHint({ form, saved }) {
  * cambia la región (`onRegionChange`).
  */
 export default function PhoneReviewStep({ form, phone, pending, onSheet, onRegionChange }) {
-  const { agenda, region, busy, loading, apiError, rows, doubtful, emptySide, winner, totals, needsRate, rateParsed, loadByHand, addRow, handleSubmit } = form;
+  const { agenda, busy, loading, apiError, rows, doubtful, winner, totals, needsRate, rateParsed, loadByHand, addRow, handleSubmit } = form;
   const heading = useStepFocus(phone.moved);
   const pendingRef = useRef(null);
   const fieldsRef = useRef(null);
@@ -98,15 +98,10 @@ export default function PhoneReviewStep({ form, phone, pending, onSheet, onRegio
         onField={focusField}
       />
 
-      {(doubtful.length > 0 || emptySide) && (
-        <Stack spacing={1.5} sx={{ mt: 3 }}>
+      {doubtful.length > 0 && (
+        <Box sx={{ mt: 3 }}>
           <ListWarnings lines={doubtful} />
-          {emptySide && (
-            <Alert severity="info" variant="outlined">
-              Nadie apostó por <strong>{region.sideLabels[emptySide]}</strong>. Puedes calcular igualmente, pero no habrá contrapartida.
-            </Alert>
-          )}
-        </Stack>
+        </Box>
       )}
 
       <Box component="section" aria-label="Datos de la pelea" ref={fieldsRef} sx={{ mt: 3 }}>
@@ -123,8 +118,8 @@ export default function PhoneReviewStep({ form, phone, pending, onSheet, onRegio
           </Typography>
           <Button
             aria-label="Agregar apuesta"
-            disabled={busy || rows.length >= MAX_ENTRIES}
-            onClick={() => onSheet({ type: 'bet', ids: [addRow()], added: true })}
+            disabled={busy || rows.length + 2 > MAX_ENTRIES}
+            onClick={() => onSheet({ type: 'bet', ids: addRow(), added: true })}
             sx={{ ...LINK_BUTTON, flexShrink: 0, px: 1 }}
           >
             ＋ Agregar

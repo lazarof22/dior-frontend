@@ -219,8 +219,8 @@ describe('pegar la lista de WhatsApp', () => {
     list = { ...LIST, pairs: [LIST.pairs[0]] };
     await user.click(button('Cambiar la lista'));
     await user.click(button('Leer lista'));
-    await waitFor(() => expect(rowCount()).toBe(3));
-    expect(row(1).getByLabelText('Monto').value).toBe('7');
+    await waitFor(() => expect(rowCount()).toBe(4)); // lo cargado a mano queda de a dos, con su contrario en blanco
+    expect([1, 2, 3].map((index) => row(index).getByLabelText('Monto').value)).toEqual(['7', '', '20']);
   });
 });
 
@@ -247,15 +247,20 @@ describe('cargar una pelea a mano', () => {
 describe('editar y vista previa', () => {
   it('con apostador de la agenda manda el teléfono con que salió la pelea', async () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
-    const initial = { currency: 'USD', winner: 'AZUL', fightNumber: 7, rows: [{ bettorId: 'k', name: 'Koki', phone: '+5353519999', amount: '20', side: 'AZUL', currency: 'USD' }] };
-    renderWithTheme(<RoundForm region={REGIONS.CUBA} agenda={{ bettors: [koki], error: null }} initial={initial} onSubmit={onSubmit} />);
+    const rows = [
+      { bettorId: 'k', name: 'Koki', phone: '+5353519999', amount: '20', side: 'AZUL', currency: 'USD' },
+      { bettorId: 'm', name: 'Mario', phone: mario.phone, amount: '16', side: 'BLANCO', currency: 'USD' },
+    ];
+    const initial = { currency: 'USD', winner: 'AZUL', fightNumber: 7, rows };
+    renderWithTheme(<RoundForm region={REGIONS.CUBA} agenda={{ bettors: [koki, mario], error: null }} initial={initial} onSubmit={onSubmit} />);
     await user.click(button('Realizar Cálculos'));
-    expect(onSubmit.mock.calls[0][0]).toMatchObject({ fightNumber: 7, bettors: [{ bettorId: 'k', phone: '+5353519999' }] });
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ fightNumber: 7, bettors: [{ bettorId: 'k', phone: '+5353519999' }, { bettorId: 'm', phone: mario.phone }] });
   });
 
   it('una ronda anterior a la agenda sigue con nombre y teléfono, sin número de pelea', async () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
-    const initial = { currency: 'USD', winner: 'AZUL', rows: [{ bettorId: null, name: 'Ana', phone: '53512345', amount: '20', side: 'AZUL', currency: 'USD' }] };
+    const rows = [['Ana', '53512345', 'AZUL'], ['Beto', '53512346', 'BLANCO']].map(([name, phone, side]) => ({ bettorId: null, name, phone, amount: '20', side, currency: 'USD' }));
+    const initial = { currency: 'USD', winner: 'AZUL', rows };
     renderWithTheme(<RoundForm region={REGIONS.CUBA} initial={initial} onSubmit={onSubmit} />);
     expect(screen.queryByLabelText('Pelea n.º')).toBeNull();
     await user.click(button('Realizar Cálculos'));

@@ -9,6 +9,7 @@ import { alpha } from '@mui/material/styles';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import { colors } from '@/theme/palette';
 import { samePhone } from '@/utils/format';
+import { opponentsOf } from '@/utils/pairs';
 import { reasonLabel } from '@/utils/whatsappMessages';
 import BottomSheet, { DoneButton } from './BottomSheet';
 import { BankImpact, bubblesFor, ConfirmationCheck, EditCounts, ReasonChips, ReasonField, RemovedList, UnchangedCount, useConfirmation } from './EditPreviewPanel';
@@ -39,11 +40,13 @@ function Corrections({ messages, previews, operations, currency }) {
   const { resend, unchanged, removed } = messages;
   const [showAll, setShowAll] = useState(false);
   const [opened, setOpened] = useState(null); // teléfono cuyo mensaje se está leyendo
+  const opponents = opponentsOf(operations);
   const corrections = resend.map((item) => {
     const bubbles = bubblesFor(previews, item.phone);
     // Los nombres que trae el mensaje; si no vino, los de sus jugadas
     const names = bubbles.length > 0 ? unique(bubbles.flatMap((message) => message.names)) : namesOf(operations.filter((op) => samePhone(op.phone, item.phone)));
-    return { ...item, bubbles, title: names.join(', ') || item.phone };
+    const against = unique(operations.filter((op) => samePhone(op.phone, item.phone)).map((op) => opponents.get(op.id)?.name).filter(Boolean));
+    return { ...item, bubbles, against, title: names.join(', ') || item.phone };
   });
   const visible = showAll ? corrections : corrections.slice(0, VISIBLE);
   const reading = corrections.find((item) => item.phone === opened);
@@ -92,6 +95,11 @@ function Corrections({ messages, previews, operations, currency }) {
                     <Box component="span" sx={{ display: 'block', fontSize: '1rem', fontWeight: 700 }}>
                       {item.title}
                     </Box>
+                    {item.against.length > 0 && (
+                      <Box component="span" sx={{ display: 'block', fontSize: 13 }}>
+                        Contra {item.against.join(', ')}
+                      </Box>
+                    )}
                     <Box component="span" sx={{ display: 'block', fontSize: 13, color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>
                       {item.phone}
                     </Box>

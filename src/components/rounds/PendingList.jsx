@@ -34,7 +34,8 @@ function describe(item, { onContact, onRow, onField }) {
     return { why: 'No está en la agenda', title: item.name, detail, action: 'Agregar', label: `Agregar a ${item.name}`, run: () => onContact(item) };
   }
   if (item.type === 'row') {
-    return { why: 'Faltan datos', title: item.label, detail: item.message, action: 'Completar', label: `Completar: ${item.label}`, run: () => onRow(item.ids) };
+    const [why, detail] = item.alone ? [item.message, item.name] : ['Faltan datos', item.message];
+    return { why, title: item.label, detail, action: 'Completar', label: `Completar: ${item.label}`, run: () => onRow(item.ids) };
   }
   const rate = item.type === 'rate';
   return {

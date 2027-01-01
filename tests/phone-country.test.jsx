@@ -58,8 +58,8 @@ describe('selector de país del teléfono', () => {
   });
 
   it('un teléfono guardado que nadie tocó viaja igual que estaba; si se cambia, viaja completo', async () => {
-    const { user, onSubmit } = setup({ initial: { winner: 'AZUL', rows: [saved('53512345'), saved('+53 5351-2346', 'BLANCO'), saved('1234567')] } });
-    expect(await submitAs(user, onSubmit)).toEqual(['53512345', '+53 5351-2346', '1234567']);
+    const { user, onSubmit } = setup({ initial: { winner: 'AZUL', rows: [saved('53512345'), saved('+53 5351-2346', 'BLANCO'), saved('1234567'), saved('53512347', 'BLANCO')] } });
+    expect(await submitAs(user, onSubmit)).toEqual(['53512345', '+53 5351-2346', '1234567', '53512347']);
     await user.clear(phoneField(1));
     await user.type(phoneField(1), '53519999');
     expect((await submitAs(user, onSubmit))[0]).toBe('+5353519999');
@@ -69,11 +69,11 @@ describe('selector de país del teléfono', () => {
 describe('cambiar la región de una ronda guardada', () => {
   it('manda el número completo para que no pase a ser de otro país', async () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
-    const form = (region) => <RoundForm region={region} initial={{ winner: 'AZUL', rows: [saved('53512345')] }} onSubmit={onSubmit} />;
+    const form = (region) => <RoundForm region={region} initial={{ winner: 'AZUL', rows: [saved('53512345'), saved('53512346', 'BLANCO')] }} onSubmit={onSubmit} />;
     const { rerender } = renderWithTheme(form(REGIONS.CUBA));
     rerender(<ThemeProvider theme={diorTheme}>{form(REGIONS.RD)}</ThemeProvider>);
     expect(country(1).textContent).toContain('+53');
-    expect(await submitAs(userEvent.setup(), onSubmit)).toEqual(['+5353512345']);
+    expect(await submitAs(userEvent.setup(), onSubmit)).toEqual(['+5353512345', '+5353512346']);
   });
 });
 

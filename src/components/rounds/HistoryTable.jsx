@@ -180,7 +180,9 @@ function RoundDetails({ round, region, onEdit, onVoid, onResend, onFixPhone }) {
 
       <Typography variant="caption" sx={{ display: 'block', mb: 1.5, color: 'text.secondary' }}>
         Pagado a ganadores: {formatMoney(round.totalPaid, round.currency)} · Ganancia del banco ({Math.round(BANK_RATE * 100)}%):{' '}
-        {formatMoney(round.bankProfit, round.currency)} · Margen neto: {formatMoney(round.netMargin, round.currency)}
+        {formatMoney(round.bankProfit, round.currency)}
+        {/* Con parejas el margen es la ganancia del banco; las rondas de antes muestran el que se guardó */}
+        {!round.operations.some((op) => op.pair != null) && ` · Margen neto: ${formatMoney(round.netMargin, round.currency)}`}
       </Typography>
 
       <RoundEntries round={round} region={regionOfRound} onResend={onResend} onFixPhone={onFixPhone} />

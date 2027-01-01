@@ -20,6 +20,7 @@ function Line({ line, form, mixed, repeated, onEdit }) {
   const spoken = (row) => [row.name.trim(), row.amount.trim()].filter(Boolean).join(' ') || `apuesta ${rows.indexOf(row) + 1}, sin datos`;
   const badAmount = present.some((row) => row.amount.trim() && rowErrors[row.id].amount);
   const problemOf = (row) => {
+    if (rowErrors[row.id].pair) return rowErrors[row.id].pair;
     if (!row.manual && !row.bettor && row.name.trim()) return 'No está en la agenda';
     return Object.keys(rowErrors[row.id]).length > 0 ? 'Faltan datos' : null;
   };

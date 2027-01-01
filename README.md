@@ -55,6 +55,9 @@ Depurar en Chrome desde VS Code: con `npm run dev` en marcha, pulsa **F5** (conf
   resultados y **texto exacto de cada mensaje** → **foto de la pelea** (una, o dos que se mandan unidas en una sola imagen) → **Distribuir**.
   Cada persona recibe un solo mensaje por pelea. Si alguien apostó en dólares, pregunta en qué moneda va su mensaje.
   - La lista no dice la moneda: hay que elegirla antes de leer. El ganador se propone por la columna de «Ganó».
+  - Las apuestas van de a dos: cada línea es una pareja, agregar o quitar es de a dos y cambiar de lado a uno cambia al
+    otro. A quien quede sin contrario se lo señala y no se calcula. Al editar una ronda vieja, se juntan las vecinas de
+    lados opuestos para que el operador las revise.
   - Un nombre que no está en la agenda se resuelve ahí mismo (elegir un parecido o agregarlo) y vale para todas sus filas.
   - Una línea que no se entiende nunca se descarta sola: hay que cargarla a mano o descartarla para poder calcular.
   - Las líneas repetidas, o de alguien contra sí mismo, se señalan sin impedir el cálculo.
@@ -136,10 +139,13 @@ Convenciones:
 
 - **Regiones** enviadas al backend: `RD` (República Dominicana) y `CUBA`.
 - **Lados / ganador**: `AZUL` y `BLANCO` (Cuba los muestra como "Azul Arriba" / "Blanco Abajo").
-- **Regla del 5 %**: el ganador recibe `monto − 5 %`; el 5 % va al banco; el perdedor pierde su monto.
-  Con el backend real el cálculo lo hace el servidor. La implementación de referencia está en `calculate()`
-  (`src/api/mock/mockDb.js`) y trabaja en centavos para evitar errores de coma flotante; si la respuesta del servidor
-  no trae `net`, `lost` o `bankProfit`, el frontend los deduce con esa misma regla.
+- **Regla del 5 %**: las apuestas van de a dos, una en AZUL contra otra en BLANCO. El ganador cobra lo suyo y gana
+  el 95 % de lo que apostó su contrario; el 5 % de eso va al banco; el perdedor pierde su monto. El banco nunca pierde.
+  Con el backend real el cálculo lo hace el servidor. La implementación de referencia del modo demo es `settle()`
+  (`src/api/mock/mockEngine.js`), que trabaja en centavos para evitar errores de coma flotante.
+- **Parejas (`pair`)**: `calculate`, `preview`, `distribute`, la edición y su vista previa llevan en cada jugada
+  `pair` (1 a 500), cada número una vez en AZUL y otra en BLANCO; sin eso el servidor responde 400. Las respuestas
+  traen `pair` (`null` en las rondas guardadas antes, que no se recalculan).
 - **Foto obligatoria** para distribuir (máx. 8 MB). Se cambia en `src/config/app.js` (`PHOTO_REQUIRED`, `MAX_PHOTO_MB`).
 - El backend es quien sube la foto, guarda en PostgreSQL (Neon), envía los WhatsApp y suma al banco; el frontend solo
   refleja el resultado (actualiza el contador del encabezado y recarga el historial).

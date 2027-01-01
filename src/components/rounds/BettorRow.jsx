@@ -1,10 +1,12 @@
 import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
 import IconButton from '@mui/material/IconButton';
 import InputAdornment from '@mui/material/InputAdornment';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Tooltip from '@mui/material/Tooltip';
+import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
 import DeleteOutlineRounded from '@mui/icons-material/DeleteOutlineRounded';
 import PersonAddAlt1Rounded from '@mui/icons-material/PersonAddAlt1Rounded';
@@ -15,6 +17,7 @@ import InlineSelect from '@/components/common/InlineSelect';
 import PhoneField from '@/components/common/PhoneField';
 import SideSelector from '@/components/common/SideSelector';
 import { CURRENCIES } from '@/config/app';
+import { colors } from '@/theme/palette';
 import { hasStrayText } from '@/utils/exchange';
 import { formatMoney } from '@/utils/format';
 import { VIRADO_LABEL } from '@/utils/virado';
@@ -56,8 +59,9 @@ function UnknownBettor({ row, disabled, onPick, onAdd }) {
  * En una ronda en CUP, debajo de un monto en dólares aparece la conversión (≈ 25,010.00 CUP) como simple
  * ayuda visual: la cifra oficial la calcula el backend.
  * Si el mismo teléfono apuesta a los dos lados, la fila lleva la etiqueta "Se vira (Ambos bandos)".
+ * Quitarla saca a su pareja entera. Sin contrario lo dice (`errors.pair`) y, con `onAddOpponent`, se le agrega.
  */
-export default function BettorRow({ index, row, bettors, region, cup, virado, errors, showErrors, canRemove, disabled, autoFocus, onChange, onRemove, onPick, onAdd }) {
+export default function BettorRow({ index, row, bettors, region, cup, virado, errors, showErrors, canRemove, disabled, autoFocus, onChange, onRemove, onAddOpponent, onPick, onAdd }) {
   // Un monto con algo que no es un número se señala en el momento: antes se descartaba y «20/16» quedaba en 2016
   const err = (key) => (showErrors || (key === 'amount' && hasStrayText(row.amount)) ? errors[key] : undefined);
   const conversion = cup != null ? `${row.currency === 'CUP' ? '=' : '≈'} ${formatMoney(cup, 'CUP')}` : undefined;
@@ -163,10 +167,10 @@ export default function BettorRow({ index, row, bettors, region, cup, virado, er
 
       <Stack direction="row" spacing={0.5} sx={{ order: { xs: 2, md: 0 }, gridColumn: { xs: '1 / -1', md: 'auto' }, alignItems: 'center', justifyContent: { xs: 'space-between', md: 'flex-end' } }}>
         <SideSelector value={row.side} onChange={(side) => onChange({ side })} region={region} disabled={disabled} orientation="horizontal" sx={{ flex: { xs: 1, md: 'none' }, '& .MuiToggleButton-root': { flex: { xs: 1, md: 'none' }, height: 40, px: 1.25 } }} />
-        <Tooltip title={canRemove ? 'Quitar apostador' : 'Debe haber al menos un apostador'}>
+        <Tooltip title={!canRemove ? 'Debe haber al menos una pareja' : errors.pair ? 'Quitar apostador' : 'Quitar la pareja'}>
           <span>
             <IconButton
-              aria-label={`Quitar apostador ${index + 1}`}
+              aria-label={errors.pair ? `Quitar apostador ${index + 1}` : `Quitar apostador ${index + 1} y su contrario`}
               onClick={onRemove}
               disabled={disabled || !canRemove}
               sx={{ color: 'text.secondary', '&:hover': { color: 'error.main' } }}
@@ -176,6 +180,19 @@ export default function BettorRow({ index, row, bettors, region, cup, virado, er
           </span>
         </Tooltip>
       </Stack>
+
+      {errors.pair && (
+        <Stack data-alone tabIndex={-1} direction="row" spacing={1} useFlexGap sx={{ order: 3, gridColumn: '1 / -1', alignItems: 'center', flexWrap: 'wrap' }}>
+          <Typography variant="body2" sx={{ fontWeight: 700, color: colors.redSoft }}>
+            {errors.pair}
+          </Typography>
+          {onAddOpponent && (
+            <Button variant="outlined" color="inherit" onClick={onAddOpponent} disabled={disabled} sx={{ minHeight: 44 }}>
+              Agregar su contrario
+            </Button>
+          )}
+        </Stack>
+      )}
 
       {unknown && <UnknownBettor row={row} disabled={disabled} onPick={onPick} onAdd={onAdd} />}
 

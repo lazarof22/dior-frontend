@@ -54,7 +54,7 @@ export default function RoundForm(props) {
     withList = false,
     disabled = false,
     title = 'Apostadores de la pelea',
-    subtitle = 'Una fila por cada apuesta: apostador, monto (en USD o CUP) y lado apostado.',
+    subtitle = 'Las apuestas van de a dos, una contra otra: apostador, monto (en USD o CUP) y lado apostado.',
     submitLabel = 'Realizar Cálculos',
     submitIcon = <CalculateRounded />,
     footerSx,
@@ -66,11 +66,19 @@ export default function RoundForm(props) {
   if (phone) return <PhoneRoundForm form={form} phone={phone} onRegionChange={onRegionChange} />;
 
   const {
-    busy, loading, apiError, rows, rowErrors, virados, converted, totals, doubtful, emptySide,
+    busy, loading, apiError, rows, rowErrors, virados, converted, totals, doubtful,
     winner, winnerFromList, roosterOf, chooseWinner, needsRate, rateParsed, submitted, addedId, setAdding,
     listBox, changeListBox, issues, closeIssue, loadByHand, handleList,
-    updateRow, addRow, removeRow, pickSuggestion, handleSubmit, formRef, issuesRef,
+    updateRow, addRow, canAddOpponent, addOpponent, canRemove, removeRow, pickSuggestion, handleSubmit, formRef, issuesRef,
   } = form;
+
+  // Las dos filas de una pareja van seguidas: cada tramo es una
+  const pairs = [];
+  rows.forEach((row, index) => {
+    const last = pairs[pairs.length - 1];
+    if (last?.[0].row.pair === row.pair) last.push({ row, index });
+    else pairs.push([{ row, index }]);
+  });
 
   return (
     // useFlexGap: el pie usa márgenes propios para llegar a los bordes
@@ -109,30 +117,42 @@ export default function RoundForm(props) {
       <FightFields form={form} onRegionChange={onRegionChange} />
 
       <Stack spacing={1.5}>
-        {rows.map((row, index) => (
-          <Box key={row.id}>
-            {row.source && row.source !== rows[index - 1]?.source && (
-              <Typography variant="caption" sx={{ display: 'block', mb: 0.5, ml: 1.5, color: 'text.secondary', overflowWrap: 'anywhere' }}>
-                {row.source}
+        {pairs.map((own, pairIndex) => (
+          // Las dos apuestas enfrentadas se leen como un bloque
+          <Box
+            key={own[0].row.pair}
+            role="group"
+            aria-label={`Pareja ${pairIndex + 1}`}
+            sx={{ p: 0.75, borderRadius: '26px', border: `1px solid ${alpha(colors.mint, 0.25)}`, backgroundColor: alpha(colors.mint, 0.03) }}
+          >
+            {own[0].row.source && (
+              <Typography variant="caption" sx={{ display: 'block', mt: 0.25, mb: 0.5, ml: 1, color: 'text.secondary', overflowWrap: 'anywhere' }}>
+                {own[0].row.source}
               </Typography>
             )}
-            <BettorRow
-              index={index}
-              row={row}
-              bettors={agenda?.bettors ?? []}
-              region={region}
-              cup={converted[index]}
-              virado={virados[index]}
-              errors={rowErrors[row.id]}
-              showErrors={submitted}
-              canRemove={rows.length > 1}
-              disabled={busy}
-              autoFocus={row.id === addedId}
-              onChange={(patch) => updateRow(row.id, patch)}
-              onRemove={() => removeRow(row.id)}
-              onPick={(bettor) => pickSuggestion(row.name, bettor)}
-              onAdd={(name) => setAdding({ open: true, name })}
-            />
+            <Stack spacing={0.75}>
+              {own.map(({ row, index }) => (
+                <BettorRow
+                  key={row.id}
+                  index={index}
+                  row={row}
+                  bettors={agenda?.bettors ?? []}
+                  region={region}
+                  cup={converted[index]}
+                  virado={virados[index]}
+                  errors={rowErrors[row.id]}
+                  showErrors={submitted}
+                  canRemove={canRemove(row.id)}
+                  disabled={busy}
+                  autoFocus={row.id === addedId}
+                  onChange={(patch) => updateRow(row.id, patch)}
+                  onRemove={() => removeRow(row.id)}
+                  onAddOpponent={canAddOpponent(row) ? () => addOpponent(row.id) : undefined}
+                  onPick={(bettor) => pickSuggestion(row.name, bettor)}
+                  onAdd={(name) => setAdding({ open: true, name })}
+                />
+              ))}
+            </Stack>
           </Box>
         ))}
       </Stack>
@@ -143,17 +163,11 @@ export default function RoundForm(props) {
           color="primary"
           startIcon={<AddRounded />}
           onClick={addRow}
-          disabled={busy || rows.length >= MAX_ENTRIES}
+          disabled={busy || rows.length + 2 > MAX_ENTRIES}
         >
           Agregar apuesta
         </Button>
       </Box>
-
-      {emptySide && (
-        <Alert severity="info" variant="outlined">
-          Nadie apostó por <strong>{region.sideLabels[emptySide]}</strong>. Puedes calcular igualmente, pero no habrá contrapartida.
-        </Alert>
-      )}
 
       {/* Pie fijo: con muchos apostadores, el total y el botón no se pierden al bajar */}
       <Box

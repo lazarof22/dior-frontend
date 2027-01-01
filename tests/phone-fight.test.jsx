@@ -179,7 +179,7 @@ describe('S5 · un renglón por pareja', () => {
     expect(first.getByRole('combobox', { name: /Apostador/ }).value).toBe('Koki');
     expect(first.getByRole('group', { name: 'Lado apostado' })).toBeTruthy();
     expect(first.getByRole('combobox', { name: /Moneda del monto/ })).toBeTruthy();
-    expect(first.getByRole('button', { name: 'Quitar apostador 1' })).toBeTruthy();
+    expect(first.getByRole('button', { name: 'Quitar apostador 1 y su contrario' })).toBeTruthy();
     await user.clear(first.getByRole('textbox', { name: 'Monto' }));
     await user.type(first.getByRole('textbox', { name: 'Monto' }), '25');
     await user.click(dialog.getByRole('button', { name: 'Listo' }));
@@ -191,19 +191,21 @@ describe('S5 · un renglón por pareja', () => {
     await waitFor(() => expect(pairButtons()).toHaveLength(1));
   });
 
-  it('las filas cargadas a mano, sin pareja, también se ven y se editan', async () => {
+  it('las filas cargadas a mano van de a dos, y también se ven y se editan', async () => {
     open();
     await user.click(button('Cargar las apuestas a mano'));
-    expect(pairButtons()).toHaveLength(2);
+    expect(pairButtons()).toHaveLength(1);
     await user.click(pairButtons()[0]);
     const dialog = sheet('Corregir apuesta');
-    await user.type(dialog.getByRole('combobox', { name: /Apostador/ }), 'koki');
-    await user.type(dialog.getByRole('textbox', { name: 'Monto' }), '10');
+    const first = within(dialog.getByRole('group', { name: 'Apostador 1' }));
+    await user.type(first.getByRole('combobox', { name: /Apostador/ }), 'koki');
+    await user.type(first.getByRole('textbox', { name: 'Monto' }), '10');
     await user.click(dialog.getByRole('button', { name: 'Listo' }));
-    await waitFor(() => expect(button('Editar Koki 10')).toBeTruthy());
+    await waitFor(() => expect(button('Editar Koki 10 contra apuesta 2, sin datos')).toBeTruthy());
 
     await user.click(button('Agregar apuesta'));
     expect(sheet('Corregir apuesta').getByRole('group', { name: 'Apostador 3' })).toBeTruthy();
+    expect(sheet('Corregir apuesta').getByRole('group', { name: 'Apostador 4' })).toBeTruthy();
   });
 });
 
@@ -313,12 +315,12 @@ describe('S8 · paso 3, Enviar', () => {
     open();
     await calculate();
     await waitFor(() => expect(document.activeElement).toBe(heading(/Ganó/)));
-    for (const label of ['Apostado', 'Banco 5%', 'Queda']) expect(screen.getByText(label)).toBeTruthy();
+    for (const label of ['Apostado', 'Banco 5%', 'Ganan los ganadores']) expect(screen.getByText(label)).toBeTruthy();
     const rows = () => within(screen.getByRole('list', { name: 'Mensajes' })).getAllByRole('button');
     expect(rows()).toHaveLength(6);
     expect(heading('8 mensajes')).toBeTruthy();
     expect(rows()[0].textContent).toContain('Koki');
-    expect(rows()[0].textContent).toContain('+19,000.00 CUP');
+    expect(rows()[0].textContent).toContain('+15,200.00 CUP'); // 95 % de los 16,000 de Mario
     await user.click(button('Ver los 8'));
     expect(rows()).toHaveLength(8);
 
@@ -510,14 +512,15 @@ describe('S10 · distribuir', () => {
 });
 
 describe('S11 · nada se pierde en el teléfono', () => {
-  it('quitar un lado de una pareja deja de contarla como pareja', async () => {
+  it('quitar un lado saca la pareja entera y no deja a nadie solo', async () => {
     open();
     await readList();
     expect(screen.getByRole('heading', { name: /^2 parejas/ })).toBeTruthy();
     await user.click(button('Editar Koki 20 contra Mario 16'));
-    await user.click(sheet('Corregir apuesta').getByRole('button', { name: 'Quitar apostador 2' }));
-    await user.click(sheet('Corregir apuesta').getByRole('button', { name: 'Listo' }));
-    expect(await screen.findByRole('heading', { name: /^3 apuestas/ })).toBeTruthy();
+    await user.click(sheet('Corregir apuesta').getByRole('button', { name: 'Quitar apostador 2 y su contrario' }));
+    expect(await screen.findByRole('heading', { name: /^1 pareja/ })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: /Falta resolver/ })).toBeNull();
+    expect(button('Editar Bao 50 contra Yuli 40')).toBeTruthy();
   });
 
   it('corregir un teléfono que no sirve pide calcular otra vez', async () => {
@@ -600,13 +603,14 @@ describe('S11 · nada se pierde en el teléfono', () => {
     expect(screen.getByTestId('fight-number-taken')).toBeTruthy();
   });
 
-  it('si nadie apostó por un lado, se avisa sin impedir calcular', async () => {
+  it('la única pareja no se puede quitar: siempre hay alguien de cada lado', async () => {
     open();
     await user.click(button('Cargar las apuestas a mano'));
-    await user.click(pairButtons()[1]);
-    await user.click(sheet('Corregir apuesta').getByRole('button', { name: 'Quitar apostador 2' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Corregir apuesta' })).toBeNull());
-    expect(screen.getByText(/Nadie apostó por/).textContent).toContain('Blanco');
+    await user.click(pairButtons()[0]);
+    const dialog = sheet('Corregir apuesta');
+    expect(dialog.getByRole('button', { name: 'Quitar apostador 2 y su contrario' }).disabled).toBe(true);
+    expect(dialog.getByRole('button', { name: 'Quitar esta pareja' }).disabled).toBe(true);
+    expect(screen.queryByText(/Nadie apostó por/)).toBeNull();
   });
 
   it('en la hoja del contacto se puede buscar en la agenda', async () => {
@@ -715,9 +719,9 @@ describe('S7 · fotos que no se pudieron unir', () => {
 });
 
 describe('S5 · renglones', () => {
-  it('ninguna apuesta se pierde ni se repite, aunque la pareja quede del mismo lado, sola o entre filas a mano', () => {
-    const row = (id, sideKey, source) => ({ id, side: sideKey, source });
-    const rows = [row(1, 'AZUL', 'L1'), row(2, 'BLANCO', 'L1'), row(3, 'AZUL', 'L2'), row(4, 'AZUL', 'L2'), row(5, 'BLANCO', 'L3'), row(6, 'BLANCO'), row(7, 'BLANCO', 'L4'), row(8, 'AZUL', 'L4')];
+  it('ninguna apuesta se pierde ni se repite, aunque la pareja quede del mismo lado, sola o mezclada', () => {
+    const row = (id, sideKey, pairId) => ({ id, side: sideKey, pair: pairId });
+    const rows = [row(1, 'AZUL', 1), row(2, 'BLANCO', 1), row(3, 'AZUL', 2), row(4, 'AZUL', 2), row(5, 'BLANCO', 3), row(6, 'BLANCO', 5), row(7, 'BLANCO', 4), row(8, 'AZUL', 4)];
     expect(betLines(rows).map((line) => line.rows.map((item) => item?.id ?? null))).toEqual([[1, 2], [3, null], [4, null], [null, 5], [null, 6], [8, 7]]);
   });
 });

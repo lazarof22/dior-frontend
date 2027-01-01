@@ -290,7 +290,7 @@ describe('reintentar una distribución sin respuesta', () => {
       cleanup();
       sessionStorage.clear();
     }
-  });
+  }, 30_000); // son tres recorridos enteros: con todos los archivos a la vez pasa de los 15 s
 
   it('si se sale y el envío queda sin respuesta, dice que no se sabe', async () => {
     const onLateAnswer = vi.fn();
@@ -567,7 +567,7 @@ describe('avisos antes de guardar', () => {
 
     await user.clear(amountOf(3));
     await user.type(amountOf(3), '21');
-    await user.click(button('Quitar apostador 6'));
+    await user.click(button('Quitar apostador 6 y su contrario'));
     expect(screen.queryByTestId('list-warnings')).toBeNull();
   });
 });
@@ -684,7 +684,7 @@ describe('historial', () => {
 describe('el modo demo sigue las mismas reglas', () => {
   const call = async (method, url, data, headers = {}) => (await mockAdapter({ method, url, data, headers: { Authorization: 'Bearer x', ...headers } })).data;
   const bettor = async (name, phone) => (await call('post', '/api/bettors', { name, phone, region: 'CUBA' })).bettor;
-  const bet = (who, color, amountBet, amountCurrency = 'USD') => ({ bettorId: who.id, bettorName: who.name, phone: who.phone, selectedColor: color, amountBet, amountCurrency });
+  const bet = (who, color, amountBet, amountCurrency = 'USD') => ({ bettorId: who.id, bettorName: who.name, phone: who.phone, selectedColor: color, amountBet, amountCurrency, pair: 1 });
   const preview = (body) => call('post', '/api/rounds/preview', { region: 'CUBA', ...body });
   const save = (body, previewToken, key) => {
     const form = new FormData();
@@ -704,7 +704,8 @@ describe('el modo demo sigue las mismas reglas', () => {
     await expect(save(cup, stale.previewToken, 'k2')).rejects.toMatchObject({ response: { status: 409, data: { error: { code: 'PREVIEW_CHANGED' } } } });
 
     const fresh = await preview(cup);
-    expect(fresh.messages[0].caption).toContain('📊 Hoy vas $45 USD arriba 🟢'); // +95 y −50
+    // Gana 95 % de los 50 de Beto (+47.5) y después pierde sus 50 (−50)
+    expect(fresh.messages[0].caption).toContain('📊 Hoy vas $2.5 USD abajo 🔴');
     const { round } = await save(cup, fresh.previewToken, 'k2');
     expect((await preview({ ...usd, fightNumber: round.fightNumber })).fightNumberTaken).toBe(true);
     expect((await preview(usd)).fightNumberTaken).toBe(false);

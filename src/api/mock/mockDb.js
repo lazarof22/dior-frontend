@@ -8,8 +8,8 @@ import { resolvePhone, settle } from './mockEngine';
  *
  *  - ~30 rondas de ejemplo, generadas con una semilla fija y fechas relativas a "ahora" (así siempre hay
  *    datos recientes y hay más de 20 para probar la paginación): USD y CUP con distintos cambios, dos regiones,
- *    3 anuladas, 3 editadas (revisión 2), un teléfono que "se viró", teléfonos sin WhatsApp y una ronda que
- *    paga más de lo que recauda.
+ *    3 anuladas, 3 editadas (revisión 2), un teléfono que "se viró" y teléfonos sin WhatsApp. Las apuestas
+ *    van de a dos, una contra otra.
  *  - Lo que haces en el demo (distribuir, anular, editar) se guarda en localStorage y sobrevive a recargar.
  *    `window.__diorMock.reset()` lo borra y vuelve a los datos de ejemplo.
  *  - Las rondas se guardan como las devuelve el backend (`winnerColor`, `entries[]`…), más el campo interno
@@ -32,7 +32,7 @@ const iso = (ms) => new Date(ms).toISOString();
 
 // [id, región, hace cuánto, moneda, cambio, ganador, apostadores, ...opciones]
 //   voided[:motivo] · edited · switch (un teléfono apuesta a los dos colores) · badphone (sin WhatsApp)
-//   lopsided (paga más de lo que recauda) · big (la ronda más grande en CUP) · pending (WhatsApp aún en cola)
+//   big (la ronda más grande en CUP) · pending (WhatsApp aún en cola)
 //   mixed (la mitad de los montos se escribió en pesos)
 const SEED_TABLE = [
   ['R-1059', 'RD', 3 * HOUR, 'USD', null, 'BLANCO', 7, 'pending'],
@@ -41,7 +41,7 @@ const SEED_TABLE = [
   ['R-1056', 'CUBA', 26 * HOUR, 'CUP', 1250.5, 'BLANCO', 6, 'badphone'],
   ['R-1055', 'CUBA', 2 * DAY, 'USD', null, 'AZUL', 5, 'edited'],
   ['R-1054', 'RD', 2 * DAY + 4 * HOUR, 'USD', null, 'BLANCO', 3, 'voided:Apuesta cargada dos veces'],
-  ['R-1053', 'CUBA', 2 * DAY + 8 * HOUR, 'CUP', 1000, 'AZUL', 4, 'lopsided'],
+  ['R-1053', 'CUBA', 2 * DAY + 8 * HOUR, 'CUP', 1000, 'AZUL', 4],
   ['R-1052', 'RD', 3 * DAY, 'CUP', 1100, 'BLANCO', 5, 'mixed'],
   ['R-1051', 'CUBA', 3 * DAY + 6 * HOUR, 'CUP', 1250.5, 'BLANCO', 9, 'big'],
   ['R-1050', 'RD', 4 * DAY, 'USD', null, 'AZUL', 5],
@@ -119,25 +119,20 @@ function buildSeed([id, region, ago, currency, rate, winner, count, ...flags], i
     const { id: bettorId, name, phone } = people.pop();
     return listed ? { bettorId, name, phone } : { bettorId: null, name, phone: makePhone(rand, region) };
   };
-  const winnersCount = has('lopsided') ? Math.max(3, count - 1) : Math.max(1, Math.ceil(count / 2));
-  const losersCount = has('lopsided') ? 1 : Math.max(1, count - winnersCount);
+  // De a dos: una de cada lado, con el mismo número de pareja
   const bets = [];
-  for (let i = 0; i < winnersCount; i += 1) bets.push({ ...person(), side: winner, amount: has('big') ? amounts[amounts.length - 1 - (i % 2)] : pick(amounts) });
-  for (let i = 0; i < losersCount; i += 1) bets.push({ ...person(), side: loser, amount: has('lopsided') ? amounts[0] : pick(amounts) });
+  let pairs = 0;
+  const addPair = (won, lost) => {
+    pairs += 1;
+    const two = [{ ...won, side: winner }, { ...lost, side: loser }].sort((a) => (a.side === 'AZUL' ? -1 : 1));
+    bets.push(...two.map((bet) => ({ ...bet, pair: pairs })));
+  };
+  const stake = (i) => (has('big') ? amounts[amounts.length - 1 - (i % 2)] : pick(amounts));
+  for (let i = 0; i < Math.ceil(count / 2); i += 1) addPair({ ...person(), amount: stake(i) }, { ...person(), amount: stake(i + 1) });
 
-  // "Se viró": un perdedor apuesta además al color ganador con el mismo teléfono
-  if (has('switch')) {
-    const first = bets.find((bet) => bet.side === loser);
-    bets.push({ ...first, side: winner, amount: pick(amounts) });
-  }
+  // "Se viró": quien pierde la primera pareja apuesta además al color ganador en otra, con el mismo teléfono
+  if (has('switch')) addPair({ ...bets.find((bet) => bet.side === loser), amount: pick(amounts) }, { ...person(), amount: pick(amounts) });
   if (has('badphone')) Object.assign(bets[1], { bettorId: null, phone: '1234567' }); // 7 dígitos: pasa la validación pero no resuelve a la región
-
-  // Rondas equilibradas: lo que ponen los perdedores cubre lo que cobran los ganadores (salvo "lopsided")
-  if (!has('lopsided')) {
-    const total = (side) => bets.filter((bet) => bet.side === side).reduce((sum, bet) => sum + bet.amount, 0);
-    const lead = bets.find((bet) => bet.side === loser && bet.phone !== '1234567');
-    while (total(loser) < total(winner) * 1.02) lead.amount += amounts[0];
-  }
 
   const settlement = settle({
     region,
@@ -153,6 +148,7 @@ function buildSeed([id, region, ago, currency, rate, winner, count, ...flags], i
         selectedColor: bet.side,
         amountBet: inPesos ? round2(bet.amount * rate) : bet.amount,
         amountCurrency: inPesos ? 'CUP' : 'USD',
+        pair: bet.pair,
       };
     }),
   });
@@ -294,7 +290,7 @@ export const resetMockDb = () => {
 
 /**
  * Resumen del banco en la forma de GET /api/bank/summary. Solo cuentan las rondas activas (no las anuladas)
- * y cada moneda va aparte: el banco es lo que retiene el 5 % de los ganadores de esa moneda (más el ajuste del demo).
+ * y cada moneda va aparte: el banco es el 5 % de lo que perdieron los contrarios en esa moneda (más el ajuste del demo).
  */
 export function summarizeBank(rounds = getRounds()) {
   const active = rounds.filter((round) => !round.voidedAt);

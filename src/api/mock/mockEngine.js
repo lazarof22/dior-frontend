@@ -14,6 +14,8 @@ const REGION_CODES = ['RD', 'CUBA'];
 const MIN_PHONE_DIGITS = 7;
 const CONTROL_CHARS = /[\u0000-\u001F\u007F]/;
 const BANK_PERCENT = Math.round(BANK_RATE * 100);
+const MAX_PAIR = MAX_ENTRIES / 2;
+const MISSING_PAIR = 'Cada apuesta necesita su contrario. Si no ves las parejas, recarga la página.';
 
 /** Error HTTP del backend simulado: el adaptador lo convierte en la respuesta `{ error: { code, message } }`. */
 export class ApiError extends Error {
@@ -91,6 +93,8 @@ export function validateRoundBody(body) {
     }
   });
 
+  checkPairs(entries);
+
   return {
     region,
     currency,
@@ -104,8 +108,22 @@ export function validateRoundBody(body) {
       amountBet: Number(entry.amountBet),
       amountCurrency: amountCurrencyOf(entry),
       messageCurrency: messageCurrencyOf(entry),
+      pair: entry.pair,
     })),
   };
+}
+
+/** Cada número de pareja va exactamente dos veces, una en AZUL y otra en BLANCO (S5), como en el backend. */
+function checkPairs(entries) {
+  const pairs = new Map();
+  entries.forEach(({ pair, selectedColor }, index) => {
+    if (pair === undefined || pair === null) throw validationError(MISSING_PAIR);
+    if (!Number.isInteger(pair) || pair < 1 || pair > MAX_PAIR) throw validationError(`entries[${index}].pair debe ser un entero de 1 a ${MAX_PAIR}`);
+    pairs.set(pair, [...(pairs.get(pair) ?? []), upper(selectedColor)]);
+  });
+  for (const [pair, sides] of pairs) {
+    if (sides.length !== 2 || sides[0] === sides[1]) throw validationError(`La pareja ${pair} tiene que tener una apuesta en AZUL y otra en BLANCO`);
+  }
 }
 
 /* ───────────────────────── Teléfonos ───────────────────────── */
@@ -138,58 +156,73 @@ function convertCents(typedCents, rate) {
 }
 
 /**
- * Liquida una ronda (cuerpo ya validado) con la regla del banco:
- *   monto real = lo escrito · en una ronda en CUP, lo escrito en USD se convierte: round(escrito × cambio) al centavo
- *   ganador:  ganancia neta = monto real − 5 %   ·   el 5 % va al banco   ·   cobra monto real + ganancia neta
- *   perdedor: pierde el monto real
- *   solvencyWarning = la ronda paga más de lo que recauda
- * Todo en centavos enteros. Devuelve la forma del backend (lo que responde `calculate`).
+ * Lo que depende de los teléfonos de una ronda: a qué número va cada jugada y quién apostó a los dos colores
+ * ("se vira"), por teléfono resuelto o, si no resuelve, por sus dígitos.
+ * → [{ phoneE164, sendable, switched }] en el orden de `entries` ({ phone, selectedColor }).
  */
-export function settle({ region, currency, exchangeRate, winnerColor, entries }) {
+export function resolvePhones(region, entries) {
   const resolved = entries.map((entry) => ({ entry, ...resolvePhone(region, entry.phone) }));
-
-  // Quién apostó a los dos colores ("se vira"): por teléfono resuelto o, si no resuelve, por sus dígitos
   const identityOf = ({ entry, phoneE164 }) => digitsOf(phoneE164) || digitsOf(entry.phone);
   const sidesByPhone = new Map();
   resolved.forEach((item) => {
     const key = identityOf(item);
     sidesByPhone.set(key, new Set([...(sidesByPhone.get(key) ?? []), item.entry.selectedColor]));
   });
+  return resolved.map((item) => ({ phoneE164: item.phoneE164, sendable: item.sendable, switched: sidesByPhone.get(identityOf(item)).size > 1 }));
+}
+
+export const messageType = (switched, won) => (switched ? 'SWITCHED_BOTH' : won ? 'SINGLE_WIN' : 'SINGLE_LOSS');
+
+/**
+ * Liquida una ronda (cuerpo ya validado) con la regla del banco:
+ *   monto real = lo escrito · en una ronda en CUP, lo escrito en USD se convierte: round(escrito × cambio) al centavo
+ *   ganador:  ganancia neta = 95 % del monto real de su contrario, redondeado una vez   ·   el resto va al banco
+ *             cobra su monto real + la ganancia neta
+ *   perdedor: pierde su monto real
+ * Así el banco nunca pierde: `netMargin` = `bankProfit` y no hay `solvencyWarning`.
+ * Todo en centavos enteros. Devuelve la forma del backend (lo que responde `calculate`).
+ */
+export function settle({ region, currency, exchangeRate, winnerColor, entries }) {
+  const phones = resolvePhones(region, entries);
+  const typed = entries.map((entry) => Math.round(entry.amountBet * 100));
+  const real = entries.map((entry, i) => (currency === 'CUP' && entry.amountCurrency !== 'CUP' ? convertCents(typed[i], exchangeRate) : typed[i]));
+  // Lo que apostó cada lado de cada pareja: el contrario es el del otro lado
+  const staked = new Map(entries.map((entry, i) => [`${entry.pair} ${entry.selectedColor}`, real[i]]));
 
   let totalMoved = 0;
   let totalPaid = 0;
   let bankProfit = 0;
 
-  const rows = resolved.map((item) => {
-    const { entry } = item;
-    const typedCents = Math.round(entry.amountBet * 100);
-    const cents = currency === 'CUP' && entry.amountCurrency !== 'CUP' ? convertCents(typedCents, exchangeRate) : typedCents;
+  const rows = entries.map((entry, i) => {
+    const { phoneE164, sendable, switched } = phones[i];
+    const cents = real[i];
     const won = entry.selectedColor === winnerColor;
-    const net = won ? Math.floor((cents * (100 - BANK_PERCENT) + 50) / 100) : 0; // 95 % redondeado al centavo (half up)
-    const bankCut = won ? cents - net : 0; // el banco se queda con el resto, como en el backend
+    const lostByOpponent = won ? staked.get(`${entry.pair} ${SIDES.find((side) => side !== winnerColor)}`) : 0;
+    const net = Math.floor((lostByOpponent * (100 - BANK_PERCENT) + 50) / 100); // 95 % redondeado al centavo (half up)
+    const bankCut = lostByOpponent - net; // el banco se queda con el resto, como en el backend
     const payout = won ? cents + net : 0;
     totalMoved += cents;
     totalPaid += payout;
     bankProfit += bankCut;
 
-    const switched = sidesByPhone.get(identityOf(item)).size > 1;
     return {
       bettorId: entry.bettorId ?? null,
       bettorName: entry.bettorName,
       phone: entry.phone,
-      phoneE164: item.phoneE164,
-      sendable: item.sendable,
+      phoneE164,
+      sendable,
       selectedColor: entry.selectedColor,
-      rawAmount: typedCents / 100,
+      rawAmount: typed[i] / 100,
       amountCurrency: entry.amountCurrency ?? DEFAULT_CURRENCY,
       messageCurrency: entry.messageCurrency ?? null,
       amountBet: cents / 100,
+      pair: entry.pair,
       status: won ? 'WON' : 'LOST',
       netProfit: net / 100,
       bankCut: bankCut / 100,
       payout: payout / 100,
       loss: won ? 0 : cents / 100,
-      whatsappType: switched ? 'SWITCHED_BOTH' : won ? 'SINGLE_WIN' : 'SINGLE_LOSS',
+      whatsappType: messageType(switched, won),
     };
   });
 
@@ -202,7 +235,7 @@ export function settle({ region, currency, exchangeRate, winnerColor, entries })
     totalPaid: totalPaid / 100,
     bankProfit: bankProfit / 100,
     netMargin: (totalMoved - totalPaid) / 100,
-    solvencyWarning: totalPaid > totalMoved,
+    solvencyWarning: false,
   };
   if (exchangeRate != null) settlement.exchangeRate = exchangeRate;
   return settlement;
@@ -242,7 +275,9 @@ function resendReasons(before, after, previous, next) {
   else if (
     after.currency === 'CUP' &&
     Number(before.exchangeRate) !== Number(after.exchangeRate) &&
-    next.ops.some((op) => op.rawCurrency !== 'CUP') // a quien apostó en pesos el cambio no lo afecta
+    // A quien apostó en pesos el cambio solo lo afecta si gana y su contrario apostó en dólares
+    (next.ops.some((op) => op.rawCurrency !== 'CUP') ||
+      next.ops.some((op) => op.won && after.entries.some((other) => other.pair === op.pair && other.status === 'LOST' && other.amountCurrency !== 'CUP')))
   ) {
     reasons.push('exchange_rate_changed');
   }
@@ -251,7 +286,8 @@ function resendReasons(before, after, previous, next) {
   if (previous.combined && !next.combined) reasons.push('stops_being_combined');
 
   const colors = (group) => group.ops.map((op) => op.side).sort().join(',');
-  const typed = (group) => group.ops.map((op) => `${op.side}:${op.rawAmount}:${op.rawCurrency}`).sort().join('|');
+  // Lo que ganó cuenta como monto: cambia cuando cambia lo que apostó su contrario
+  const typed = (group) => group.ops.map((op) => `${op.side}:${op.rawAmount}:${op.rawCurrency}:${op.net}`).sort().join('|');
   if (typed(previous) !== typed(next)) reasons.push(colors(previous) === colors(next) ? 'amounts_changed' : 'entries_changed');
 
   return reasons.length ? reasons : ['text_changed'];

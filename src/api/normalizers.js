@@ -36,6 +36,7 @@ export function normalizeEntry(entry, index = 0) {
     rawAmount: entry?.rawAmount != null ? money(entry.rawAmount) : amount,
     rawCurrency: toCurrency(entry?.amountCurrency), // moneda en la que se escribió `rawAmount`
     messageCurrency: entry?.messageCurrency ? toCurrency(entry.messageCurrency) : null, // null = la de la ronda
+    pair: Number.isInteger(entry?.pair) ? entry.pair : null, // null = guardada antes de las parejas
     amount,
     won,
     status: won ? 'WON' : 'LOST',

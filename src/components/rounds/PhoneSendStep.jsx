@@ -10,6 +10,7 @@ import { SideDot } from '@/components/common/SideSelector';
 import { BANK_RATE, PHOTO_REQUIRED } from '@/config/app';
 import { colors } from '@/theme/palette';
 import { formatMoney, plural } from '@/utils/format';
+import { opponentsOf, PAIR_RULE } from '@/utils/pairs';
 import { unsendableOperations } from '@/utils/whatsappMessages';
 import BottomSheet, { DoneButton } from './BottomSheet';
 import FightNumberTaken from './FightNumberTaken';
@@ -34,10 +35,10 @@ function Figure({ label, value, color }) {
   );
 }
 
-/** El resultado de la pelea: ganador, apostado, banco y lo que queda. */
+/** El resultado de la pelea: ganador, apostado, banco, lo que ganan los ganadores y la regla. */
 export function Result({ form, result, headingRef, onDetail }) {
   const { calculation, roosters } = result;
-  const { winner, currency, totalBet, bankProfit, netMargin } = calculation;
+  const { winner, currency, totalBet, bankProfit, totalNet } = calculation;
   const name = roosters?.[winner === 'AZUL' ? 'up' : 'down'] ?? form.region.sideLabels[winner] ?? winner;
   const money = (value) => formatMoney(value, currency);
 
@@ -53,8 +54,13 @@ export function Result({ form, result, headingRef, onDetail }) {
       <Box sx={{ display: 'flex', flexWrap: 'wrap', columnGap: 1.5, rowGap: 1, mt: 1.5, pt: 1.5, borderTop: `1px solid ${alpha('#FFFFFF', 0.12)}` }}>
         <Figure label="Apostado" value={money(totalBet)} />
         <Figure label={`Banco ${pct(BANK_RATE)}`} value={money(bankProfit)} color={colors.mintText} />
-        <Figure label="Queda" value={money(netMargin)} color={netMargin < 0 ? colors.redSoft : undefined} />
+        <Figure label="Ganan los ganadores" value={money(totalNet)} />
       </Box>
+      {opponentsOf(calculation.operations).size > 0 && (
+        <Typography variant="body2" sx={{ color: 'text.secondary', mt: 1 }}>
+          {PAIR_RULE}
+        </Typography>
+      )}
       <Button onClick={onDetail} sx={{ ...LINK_BUTTON, px: 0, mt: 0.5 }}>
         Ver el detalle por apuesta
       </Button>

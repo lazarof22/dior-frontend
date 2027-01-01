@@ -1,4 +1,5 @@
 import { round2, samePhone } from '@/utils/format';
+import { opponentsOf } from '@/utils/pairs';
 
 /** Lo que gana (positivo) o pierde (negativo) con esas jugadas, en la moneda de la pelea. */
 const netOf = (operations) => round2(operations.reduce((total, op) => total + (op.won ? op.net : -op.loss), 0));
@@ -6,10 +7,12 @@ const netOf = (operations) => round2(operations.reduce((total, op) => total + (o
 /**
  * Una persona por renglón: cada mensaje que se va a mandar, con su resultado, y al final quienes tienen un teléfono
  * que no sirve (sin mensaje).
- * → [{ id, name, net, virado, message | null }]
+ * → [{ id, name, against: [contrarios], net, virado, message | null }]
  */
 export default function personRows(messages, operations) {
   const used = new Set();
+  const opponents = opponentsOf(operations);
+  const against = (own) => [...new Set(own.map((op) => opponents.get(op.id)?.name).filter(Boolean))];
   const take = (belongs) => {
     const own = operations.filter((op) => !used.has(op) && op.sendable !== false && belongs(op));
     own.forEach((op) => used.add(op));
@@ -20,7 +23,7 @@ export default function personRows(messages, operations) {
     const named = (op) => message.names.includes(op.name);
     let own = take((op) => named(op) && samePhone(op.phone, message.phone));
     if (own.length === 0) own = take(named);
-    return { id: message.key, name: message.names.join(', ') || message.phone, net: netOf(own), virado: own.some((op) => op.virado), message };
+    return { id: message.key, name: message.names.join(', ') || message.phone, against: against(own), net: netOf(own), virado: own.some((op) => op.virado), message };
   });
 
   const unreachable = new Map();
@@ -31,6 +34,6 @@ export default function personRows(messages, operations) {
 
   return [
     ...told,
-    ...[...unreachable].map(([person, own]) => ({ id: String(person), name: own[0].name, net: netOf(own), virado: own.some((op) => op.virado), message: null })),
+    ...[...unreachable].map(([person, own]) => ({ id: String(person), name: own[0].name, against: against(own), net: netOf(own), virado: own.some((op) => op.virado), message: null })),
   ];
 }
