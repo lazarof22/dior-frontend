@@ -106,7 +106,8 @@ function FieldButtons({ fields, phone, disabled, onInsert }) {
           value={group}
           onChange={(_, next) => next && setChosen(next)}
           aria-label="Grupo de campos"
-          sx={{ mb: 1, '& .MuiToggleButton-root': { ...TOUCH, minWidth: 0, px: 0.5, lineHeight: 1.2, fontSize: '0.75rem' } }}
+          // Letra y aire justos: con 360 px de ancho «Acumulados» tiene que entrar sin tocar los bordes
+          sx={{ mb: 1, '& .MuiToggleButton-root': { ...TOUCH, minWidth: 0, px: 0.25, lineHeight: 1.2, fontSize: '0.6875rem', letterSpacing: 0 } }}
         >
           {groups.map((name) => (
             <ToggleButton key={name} value={name}>

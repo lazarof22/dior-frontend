@@ -98,7 +98,7 @@ export default function LinkDevice({ connection, refresh }) {
       </ToggleButtonGroup>
 
       {mode === 'code' ? (
-        <PairingCode pairing={pairing} refresh={refresh} />
+        <PairingCode status={status} pairing={pairing} refresh={refresh} />
       ) : pairing ? (
         <CancelForQr refresh={refresh} />
       ) : qr ? (

@@ -6,7 +6,7 @@
 const CONNECTING_MS = 2_500;
 const QR_MS = 60_000;
 const CODE_MS = 40_000; // lo que "tarda" el demo en escribir el código
-const CODE_LIFE_MS = 180_000;
+const CODE_LIFE_MS = 150_000;
 const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTVWXYZ123456789';
 const DEMO_PHONE = '18095550100';
 
@@ -23,12 +23,23 @@ function plan(...stages) {
   });
 }
 
-export const reconnect = () => plan(['connecting', CONNECTING_MS]);
+/** Vinculado, reconecta con la sesión; si no lo está (p. ej. con un código a medias), vuelve el QR. */
+export function reconnect() {
+  if (status().status === 'connected') plan(['connecting', CONNECTING_MS]);
+  else {
+    phone = DEMO_PHONE;
+    plan(['connecting', CONNECTING_MS], ['qr', QR_MS], ['connecting', CONNECTING_MS]);
+  }
+}
 export const unlink = () => {
   phone = DEMO_PHONE;
   plan(['connecting', CONNECTING_MS], ['qr', QR_MS], ['connecting', CONNECTING_MS]);
 };
-export const cancelPairing = () => plan(['qr', QR_MS], ['connecting', CONNECTING_MS]);
+export function cancelPairing() {
+  if (!status().pairing) return; // sin código pedido no hay nada que descartar
+  phone = DEMO_PHONE;
+  plan(['qr', QR_MS], ['connecting', CONNECTING_MS]);
+}
 
 /** Un código de 8 caracteres para vincular ese número; mientras vale no hay QR. */
 export function requestPairing(number) {

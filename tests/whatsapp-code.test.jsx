@@ -126,12 +126,74 @@ describe('cómo vincular', () => {
     await act(() => vi.advanceTimersByTimeAsync(10));
     expect(screen.getByText(/Vence en 0:0/)).toBeTruthy();
     await act(() => vi.advanceTimersByTimeAsync(2_500));
-    expect(screen.getByText('El código venció. Pide otro.')).toBeTruthy();
+    // El servidor puede seguir esperando si el teléfono ya lo aceptó: no se da por perdido
+    expect(screen.getByText('Se acabó el tiempo. Si ya escribiste el código, espera un momento; si no, pide otro.')).toBeTruthy();
     status = waiting();
     await act(() => vi.advanceTimersByTimeAsync(4_000));
     expect(screen.queryByTestId('pairing-code')).toBeNull();
     expect(screen.getByText(/El código ya no sirve/)).toBeTruthy();
     expect(number().value).toBe('53512345'); // no hay que escribirlo otra vez
+  });
+});
+
+describe('mientras se vincula', () => {
+  const accepted = (connection) => waiting({ status: connection, qr: null, pairing: null });
+  const next = () => act(() => vi.advanceTimersByTimeAsync(4_000));
+  const start = async () => {
+    phoneMode();
+    vi.useFakeTimers();
+    status = waiting({ qr: null, pairing: pairingIn(60_000) });
+    open();
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    expect(code()).toBeTruthy();
+  };
+  const calm = () => {
+    expect(screen.getByText('Vinculando…')).toBeTruthy();
+    expect(screen.queryByText(/ya no sirve|venció|Se acabó/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Pedir código' })).toBeNull();
+    expect(screen.queryByTestId('pairing-code')).toBeNull();
+  };
+
+  it('tras aceptar el código en el teléfono dice «Vinculando…» hasta quedar conectado', async () => {
+    await start();
+    status = accepted('connecting');
+    await next();
+    calm();
+    status = accepted('disconnected'); // WhatsApp reinicia la conexión al vincular
+    await next();
+    calm();
+    status = accepted('connecting');
+    await next(); // se pinta el nuevo estado antes de dejar pasar el tiempo
+    await act(() => vi.advanceTimersByTimeAsync(90_000));
+    calm();
+    status = waiting({ status: 'connected', qr: null, phone: '5353512345' });
+    await next();
+    expect(screen.getByText('Conectado')).toBeTruthy();
+    expect(screen.queryByText('Vinculando…')).toBeNull();
+  });
+
+  it('si queda desconectado, al rato vuelve a ofrecer el código', async () => {
+    await start();
+    status = accepted('disconnected');
+    await next();
+    calm();
+    await act(() => vi.advanceTimersByTimeAsync(40_000));
+    expect(screen.getByText(/El código ya no sirve/)).toBeTruthy();
+    expect(button('Pedir código')).toBeTruthy();
+  });
+
+  it('cancelar no dice «Vinculando…»', async () => {
+    phoneMode();
+    status = waiting({ qr: null, pairing: pairingIn(100_000) });
+    remove.mockImplementation(async () => {
+      status = accepted('connecting');
+      return { data: { status: 'connecting' } };
+    });
+    open();
+    await waitFor(() => expect(code()).toBeTruthy());
+    await user.click(button('Cancelar código'));
+    expect(await screen.findByRole('button', { name: 'Pedir código' })).toBeTruthy();
+    expect(screen.queryByText('Vinculando…')).toBeNull();
   });
 });
 

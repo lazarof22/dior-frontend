@@ -47,36 +47,38 @@ export const LEGACY_TEMPLATES = {
 const field = (group, key, label, example, kinds = KINDS) => ({ key, label, group, example, kinds });
 export const FIELDS = [
   field('Quién', 'NOMBRE', 'Nombre en mayúsculas', 'OSNEL'),
-  field('Quién', 'nombre', 'Nombre como en la agenda', 'Osnel'),
-  field('Quién', 'CONTRARIO', 'Contra quién, en mayúsculas', 'RAIDKEL'),
-  field('Quién', 'contrario', 'Contra quién, como en la agenda', 'Raidkel'),
+  field('Quién', 'nombre', 'Nombre', 'Osnel'),
+  field('Quién', 'CONTRARIO', 'Contrario en mayúsculas', 'RAIDKEL'),
+  field('Quién', 'contrario', 'Contrario', 'Raidkel'),
   field('Esta pelea', 'pelea', 'Número de pelea', '25'),
-  field('Esta pelea', 'fecha', 'Fecha', '01/01/2027'),
+  field('Esta pelea', 'fecha', 'Fecha', '02/01/2027'),
   field('Esta pelea', 'dia', 'Día de la semana', 'viernes'),
   field('Esta pelea', 'region', 'Región', 'Cuba'),
-  field('Esta pelea', 'lado_ganador', 'Lado que ganó', 'Azul Arriba'),
-  field('Esta pelea', 'su_lado', 'Lado al que apostó', 'Azul Arriba', ['win', 'loss']),
+  field('Esta pelea', 'lado_ganador', 'Lado que ganó', 'Azul'),
+  field('Esta pelea', 'su_lado', 'Su lado', 'Azul', ['win', 'loss']),
   field('Esta pelea', 'moneda', 'Moneda', 'USD'),
   field('Esta pelea', 'cambio', 'Tipo de cambio', '400'),
   field('Dinero', 'apostado', 'Lo que apostó', '$20 USD'),
   field('Dinero', 'apostado_contrario', 'Lo que apostó su contrario', '$20 USD'),
   field('Dinero', 'monto', 'Lo que gana o pierde', '$19 USD', ['win', 'loss']),
-  field('Dinero', 'cobra', 'Lo que cobra en total', '$39 USD', ['win']),
+  field('Dinero', 'cobra', 'Lo que cobra (su apuesta y la ganancia)', '$39 USD', ['win']),
   field('Dinero', 'gana', 'Lo que gana', '$19 USD', ['both']),
   field('Dinero', 'pierde', 'Lo que pierde', '$10 USD', ['both']),
-  field('Dinero', 'resultado', 'Cómo quedó en la pelea', '$9 USD arriba 🟢', ['both']),
-  field('Acumulados', 'hoy', 'Cómo va hoy', '$20 USD abajo 🔴'),
-  field('Acumulados', 'semana', 'Cómo va en la semana', '$45 USD arriba 🟢'),
-  field('Acumulados', 'lista_hoy', 'Las peleas del día', 'PELEA 3 🟢 $19 USD contra RAIDKEL'),
-  field('Acumulados', 'lista_semana', 'La semana día por día', 'Lunes 28: $20 USD arriba 🟢'),
-  field('Acumulados', 'peleas_hoy', 'Peleas de hoy', '3'),
-  field('Acumulados', 'ganadas_hoy', 'Ganadas hoy', '2'),
-  field('Acumulados', 'perdidas_hoy', 'Perdidas hoy', '1'),
+  field('Dinero', 'resultado', 'Resultado de la pelea', '$9 USD arriba 🟢', ['both']),
+  field('Acumulados', 'hoy', 'Acumulado de hoy', '$20 USD abajo 🔴'),
+  field('Acumulados', 'semana', 'Acumulado de la semana', '$20 USD arriba 🟢'),
+  field('Acumulados', 'lista_hoy', 'Lista de las peleas de hoy', 'PELEA 3 🟢 $19 USD contra RAIDKEL'),
+  field('Acumulados', 'lista_semana', 'Lista de los días de la semana', 'Lunes 28: $20 USD arriba 🟢'),
+  field('Acumulados', 'peleas_hoy', 'Cantidad de peleas de hoy', '3'),
+  field('Acumulados', 'ganadas_hoy', 'Peleas ganadas hoy', '2'),
+  field('Acumulados', 'perdidas_hoy', 'Peleas perdidas hoy', '1'),
 ];
 const ACCUMULATED = FIELDS.filter((item) => item.group === 'Acumulados').map((item) => item.key);
 /** Una línea con alguno de estos no se quita: lo que falte sale «—». */
 const ESSENTIAL = ['NOMBRE', 'nombre', 'monto', 'gana', 'pierde', 'resultado'];
 const PLACEHOLDER = /\{([^{}\n]*)\}/g;
+/** Caracteres de control salvo el salto de línea. */
+const CONTROL_CHARS = /[\u0000-\u0009\u000B-\u001F\u007F-\u009F]/;
 
 /* ───────────────────────── Validación ───────────────────────── */
 
@@ -84,26 +86,30 @@ export const normalizeTemplate = (text) => String(text ?? '').replace(/\r\n/g, '
 
 /** Por qué ese texto no se puede guardar, o null. */
 export function templateError(kind, text) {
-  const value = typeof text === 'string' ? normalizeTemplate(text) : '';
-  if (!value) return 'Escribe el texto.';
-  if (value.length > TEMPLATE_MAX) return `El texto no puede pasar de ${TEMPLATE_MAX} caracteres.`;
-  if (/[\u0000-\u0009\u000B-\u001F\u007F]/.test(value)) return 'Hay un carácter que WhatsApp no admite: bórralo.';
-  for (const [, key] of value.matchAll(PLACEHOLDER)) {
+  const template = normalizeTemplate(text);
+  if (template.length === 0) return 'El texto está vacío.';
+  if (template.length > TEMPLATE_MAX) return `El texto pasa de ${TEMPLATE_MAX} caracteres: acórtalo.`;
+  if (CONTROL_CHARS.test(template)) return 'El texto tiene caracteres que no se pueden enviar, como tabulaciones. Bórralos.';
+
+  const used = new Set();
+  for (const [placeholder, key] of template.matchAll(PLACEHOLDER)) {
     const known = FIELDS.find((item) => item.key === key);
-    if (!known) return `El campo {${key}} no existe.`;
-    if (!known.kinds.includes(kind)) return `El campo {${key}} no se puede usar en este texto.`;
+    if (!known) return `El campo ${placeholder} no existe. Fíjate en las mayúsculas y minúsculas.`;
+    if (!known.kinds.includes(kind)) return `El campo ${placeholder} no se puede usar en este texto.`;
+    used.add(key);
   }
-  const has = (key) => value.includes(`{${key}}`);
-  if (!has('NOMBRE') && !has('nombre')) return 'Falta {NOMBRE} o {nombre}.';
-  if (kind !== 'both' && !has('monto')) return 'Falta {monto}.';
-  if (kind === 'both' && !has('resultado') && !(has('gana') && has('pierde'))) return 'Falta {resultado}, o {gana} y {pierde}.';
+  if (!used.has('NOMBRE') && !used.has('nombre')) return 'Falta el nombre: agrega {NOMBRE} o {nombre}.';
+  if (kind !== 'both' && !used.has('monto')) return 'Falta {monto}: es lo que gana o pierde.';
+  if (kind === 'both' && !used.has('resultado') && !(used.has('gana') && used.has('pierde'))) {
+    return 'Falta el resultado: agrega {resultado}, o {gana} y {pierde}.';
+  }
   return null;
 }
 
 /** El mismo error, diciendo en cuál de los tres textos está. */
 export const namedTemplateError = (kind, text) => {
   const error = templateError(kind, text);
-  return error && `${KIND_NAMES[kind]}: ${error[0].toLocaleLowerCase('es')}${error.slice(1)}`;
+  return error && `${KIND_NAMES[kind]}: ${error}`;
 };
 
 /* ───────────────────────── Piezas ───────────────────────── */
@@ -134,30 +140,33 @@ export function exchange(amount, to, rate) {
   return amount < 0 ? -changed : changed;
 }
 
-/** Los contrarios de esas jugadas: sin repetir y en el orden de sus parejas. */
+/** Contra quién fue cada una de esas jugadas, en el orden de sus parejas; sin pareja, «otro apostador». */
 export function opponentNames(own, operations) {
   const opponents = opponentsOf(operations);
-  const paired = own.filter((op) => opponents.has(op.id)).sort((a, b) => a.pair - b.pair);
-  return [...new Set(paired.map((op) => opponents.get(op.id).name))];
-}
-
-/** «A, B y C»; con más de 10, los 10 primeros «y N más». */
-function joinNames(names) {
-  if (names.length === 0) return NO_OPPONENT;
-  if (names.length > MAX_NAMES) return `${names.slice(0, MAX_NAMES).join(', ')} y ${names.length - MAX_NAMES} más`;
-  return names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} y ${names.at(-1)}`;
+  return [...own].sort((a, b) => (a.pair ?? 0) - (b.pair ?? 0)).map((op) => opponents.get(op.id)?.name ?? NO_OPPONENT);
 }
 
 const upper = (name) => name.toLocaleUpperCase('es');
-/** Los dos campos del contrario, en mayúsculas y como está en la agenda. */
-const opponentValues = (names) => ({ CONTRARIO: joinNames(names.length ? names.map(upper) : [upper(NO_OPPONENT)]), contrario: joinNames(names) });
 
-const calendar = (date, options) => new Date(`${date}T00:00:00Z`).toLocaleDateString('es', { ...options, timeZone: 'UTC' });
+/** «A, B y C»; con más de 10, los 10 primeros «y N más». Sin repetir. */
+function joinNames(names, uppercase = false) {
+  const unique = [...new Set(names)].map((name) => (uppercase ? upper(name) : name));
+  if (unique.length > MAX_NAMES) return `${unique.slice(0, MAX_NAMES).join(', ')} y ${unique.length - MAX_NAMES} más`;
+  const last = unique.pop();
+  return unique.length === 0 ? last : `${unique.join(', ')} y ${last}`;
+}
+
+/** Para comparar: en orden fijo y sin recortar, así renumerar parejas no cambia nada. */
+const allNames = (names, uppercase = false) => [...new Set([...names].sort())].map((name) => (uppercase ? upper(name) : name)).join(', ');
+
+/** Desde el domingo, como `getUTCDay`. */
+const WEEKDAYS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+const weekdayOf = (date) => WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()];
 
 /* ───────────────────────── Armado ───────────────────────── */
 
 /** Una sola pasada: lo que traiga un valor (un nombre con `{monto}`) sale tal cual. */
-function render(template, values) {
+function fill(template, values) {
   return template
     .split('\n')
     .flatMap((line) => {
@@ -168,48 +177,62 @@ function render(template, values) {
     .join('\n');
 }
 
-/** Con muchas peleas, la lista del día se acorta por las más viejas; la de esta pelea queda siempre. */
-function renderWithin(template, values, today, max) {
-  let kept = today;
-  let dropped = 0;
-  const build = () => {
-    const list = kept && [...(dropped ? [`… y ${dropped} peleas más`] : []), ...kept.map((item) => item.text)].join('\n');
-    return render(template, { ...values, ...(kept ? { lista_hoy: list } : {}) });
-  };
-  let text = build();
-  while (text.length > max && kept) {
-    const oldest = kept.findIndex((item) => !item.current);
-    if (oldest < 0) break;
-    kept = kept.filter((_, index) => index !== oldest);
-    dropped += 1;
-    text = build();
+/** Corta sin partir un emoji por la mitad. */
+const cut = (text, max) => (text.length <= max ? text : `${text.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, '')}…`);
+
+/**
+ * El mensaje sin pasar de `max`: primero se quitan de `{lista_hoy}` las peleas más viejas (la de esta pelea queda
+ * siempre) y, si aun así no entra, se corta el final.
+ */
+function render(template, values, today, max) {
+  if (!today) return cut(fill(template, values), max);
+
+  const list = (items, dropped) => [
+    ...(dropped ? [dropped === 1 ? '… y 1 pelea más' : `… y ${dropped} peleas más`] : []),
+    ...items.map((item) => item.text),
+  ].join('\n');
+  let text = fill(template, { ...values, lista_hoy: list(today, 0) });
+  const older = today.filter((item) => !item.current);
+  for (let dropped = 1; text.length > max && dropped <= older.length; dropped += 1) {
+    const gone = new Set(older.slice(0, dropped));
+    text = fill(template, { ...values, lista_hoy: list(today.filter((item) => !gone.has(item)), dropped) });
   }
-  return text.length > max ? text.slice(0, max) : text;
+  return cut(text, max);
 }
 
-const byOrder = (a, b) => a.date.localeCompare(b.date) || a.number - b.number;
+const byOrder = (a, b) => a.date.localeCompare(b.date) || (a.number ?? 0) - (b.number ?? 0) || (a.createdMs < b.createdMs ? -1 : a.createdMs > b.createdMs ? 1 : 0);
+
+/* Saldos en centavos por moneda; la del mensaje va siempre primera, aunque quede en cero */
+function totalsOf(fights, currency) {
+  const total = new Map([[currency, 0]]);
+  fights.forEach((fight) => total.set(fight.currency, (total.get(fight.currency) ?? 0) + Math.round(fight.amount * 100)));
+  return [...total];
+}
+const asAmounts = (entries) => entries.map(([currency, cents]) => ({ currency, amount: cents / 100 }));
+const balanceOf = (fights, currency) => asAmounts(totalsOf(fights, currency).filter(([, cents], index) => index === 0 || cents !== 0));
+/** Como `balanceOf`, pero un día sin nada en la moneda del mensaje no la nombra en cero. */
+const dayBalanceOf = (fights, currency) => {
+  const moved = totalsOf(fights, currency).filter(([, cents]) => cents !== 0);
+  return moved.length ? asAmounts(moved) : balanceOf(fights, currency);
+};
 
 /** Los acumulados; sin ellos (una jugada a mano) cada campo queda sin dato. */
 function accumulated(data) {
   if (!data) return { values: {}, today: null };
   const fights = [...data.fights].sort(byOrder);
-  const date = fights.find((fight) => fight.current)?.date;
-  const today = fights.filter((fight) => fight.date === date);
-  const week = new Map();
-  fights.forEach((fight) => week.set(fight.date, [...(week.get(fight.date) ?? []), fight]));
-  const dayTotals = (list) => {
-    const totals = new Map();
-    list.forEach(({ currency, amount }) => totals.set(currency, round2((totals.get(currency) ?? 0) + amount)));
-    return [...totals].map(([currency, amount]) => ({ currency, amount }));
-  };
+  const current = fights.find((fight) => fight.current);
+  const currency = data.currency ?? current.currency;
+  const today = fights.filter((fight) => fight.date === current.date);
+  const days = [...new Set(fights.map((fight) => fight.date))];
   return {
     values: {
-      hoy: balanceText(data.today),
-      semana: balanceText(data.week),
-      lista_semana: [...week]
-        .map(([day, list]) => {
-          const name = calendar(day, { weekday: 'long' });
-          return `${name[0].toLocaleUpperCase('es')}${name.slice(1)} ${Number(day.slice(8))}: ${balanceText(dayTotals(list))}`;
+      hoy: balanceText(balanceOf(today, currency)),
+      semana: balanceText(balanceOf(fights, currency)),
+      lista_semana: days
+        .map((day) => {
+          const name = weekdayOf(day);
+          const own = fights.filter((fight) => fight.date === day);
+          return `${upper(name[0])}${name.slice(1)} ${Number(day.slice(8))}: ${balanceText(dayBalanceOf(own, currency))}`;
         })
         .join('\n'),
       peleas_hoy: String(today.length),
@@ -218,48 +241,46 @@ function accumulated(data) {
     },
     today: today.map((fight) => ({
       current: fight.current,
-      text: `PELEA ${fight.number ?? '—'} ${mark(fight.amount)} ${fightMoney(fight.amount, fight.currency)} contra ${opponentValues(fight.contrarios).CONTRARIO}`,
+      text: `PELEA ${fight.number ?? 0} ${mark(fight.amount)} ${fightMoney(fight.amount, fight.currency)} contra ${joinNames(fight.contrarios, true)}`,
     })),
   };
 }
 
 /** Los campos de un mensaje. `compare`: para saber si a alguien le cambió su resultado, sin acumulados. */
-function valuesOf(ops, kind, round, data, compare) {
+function valuesOf(ops, round, data, compare) {
   const { operations = [], currency: own = 'USD', exchangeRate = null, fightNumber = null, fightDate = null, winner = '' } = round;
   const region = REGIONS[round.region] ?? REGIONS.CUBA;
-  const currency = ops[0].messageCurrency ?? own;
-  const told = (value) => (currency === own ? value : exchange(value, currency, exchangeRate));
+  const currency = exchangeRate == null ? own : (ops[0].messageCurrency ?? own);
+  const told = (value) => (exchangeRate == null || currency === own ? value : exchange(value, currency, exchangeRate));
   const money = (value) => fightMoney(told(value), currency);
   const won = ops.filter((op) => op.won);
-  const lost = ops.filter((op) => !op.won);
   const opponents = opponentsOf(operations);
-  const faced = ops.filter((op) => opponents.has(op.id));
-  let names = opponentNames(ops, operations);
-  if (compare) names = [...names].sort((a, b) => a.localeCompare(b, 'es')); // renumerar parejas no cambia nada
+  const names = opponentNames(ops, operations);
+  const named = compare ? allNames : joinNames;
   const win = sum(won, (op) => op.net);
-  const loss = sum(lost, (op) => op.amount);
-  const net = round2(told(win) - told(loss));
-  const [year, month, date] = String(fightDate ?? '').split('-');
+  const loss = sum(ops.filter((op) => !op.won), (op) => op.amount);
+  const net = told(round2(win - loss)); // se convierte el neto, no cada parte: así coincide con los saldos
 
   return {
     NOMBRE: upper(ops[0].name),
     nombre: ops[0].name,
-    ...opponentValues(names),
+    CONTRARIO: named(names, true),
+    contrario: named(names),
     pelea: fightNumber == null ? null : String(fightNumber),
-    fecha: fightDate ? `${date}/${month}/${year}` : null,
-    dia: fightDate ? calendar(fightDate, { weekday: 'long' }) : null,
+    fecha: fightDate ? fightDate.split('-').reverse().join('/') : null,
+    dia: fightDate ? weekdayOf(fightDate) : null,
     region: region.label,
     lado_ganador: region.sideLabels[winner] ?? null,
-    su_lado: kind === 'both' ? null : region.sideLabels[ops[0].side],
+    su_lado: region.sideLabels[ops[0].side],
     moneda: currency,
-    cambio: exchangeRate ? formatRate(exchangeRate) : null,
+    cambio: exchangeRate == null ? null : formatRate(exchangeRate),
     apostado: money(sum(ops, (op) => op.amount)),
-    apostado_contrario: faced.length ? money(sum(faced, (op) => opponents.get(op.id).amount)) : null,
-    monto: money(kind === 'win' ? win : loss),
-    cobra: money(round2(sum(won, (op) => op.amount) + win)),
+    apostado_contrario: ops.every((op) => opponents.has(op.id)) ? money(sum(ops, (op) => opponents.get(op.id).amount)) : null,
+    monto: money(won.length > 0 ? win : loss),
+    cobra: money(sum(won, (op) => op.payout)),
     gana: money(win),
     pierde: money(loss),
-    resultado: `${fightMoney(net, currency)} ${way(net)}`,
+    resultado: balanceText([{ amount: net, currency }]),
     ...(compare ? Object.fromEntries(ACCUMULATED.map((key) => [key, '·'])) : data.values),
   };
 }
@@ -269,42 +290,40 @@ const singleType = (op) =>
   op.whatsappType === 'SINGLE_WIN' || op.whatsappType === 'SINGLE_LOSS' ? op.whatsappType : op.won ? 'SINGLE_WIN' : 'SINGLE_LOSS';
 
 /**
- * Los mensajes de una ronda normalizada, en el orden de las jugadas: [{ type, phone, phoneE164, names, ops, text }].
- * `templates` = { win, loss, both } de la pelea (sin ellos, los originales de su región). `balances` =
- * Map(bettorId → { today, week, fights }): `today` y `week` son listas [{ currency, amount }] y `fights`,
- * [{ number, date, amount, currency, contrarios, current }], todo en la moneda del mensaje.
+ * Los mensajes de una ronda normalizada, en el orden de sus primeras jugadas:
+ * [{ type, phone, phoneE164, names, ops, text }]. `templates` = { win, loss, both } de la pelea (sin ellos, los
+ * originales de su región). `balances` = Map(bettorId → { currency, fights }): `currency` es la moneda del mensaje
+ * y `fights`, sus peleas de la semana con esta (`current`): { number, date, createdMs, amount, currency,
+ * contrarios }. `compare`: sin acumulados, con los contrarios en orden fijo y sin recortar.
  */
 export function buildMessages(settlement, { correction = false, balances, templates, compare = false } = {}) {
   const round = settlement ?? {};
   const texts = templates ?? DEFAULT_TEMPLATES[round.region] ?? DEFAULT_TEMPLATES.CUBA;
   const header = correction ? `${CORRECTION_HEADER}\n` : '';
+  const max = compare ? Infinity : MESSAGE_MAX - header.length;
+  const switched = (op) => op.whatsappType === 'SWITCHED_BOTH';
 
-  // Quien está en la agenda es una persona, aunque comparta teléfono; lo cargado a mano se junta por teléfono
+  // Quien está en la agenda recibe uno por pelea; de lo cargado a mano solo se junta lo del que se vira
   const groups = new Map();
   for (const op of round.operations ?? []) {
     if (op.sendable === false) continue; // sin WhatsApp: no recibe mensaje
-    const key = op.bettorId ? `agenda ${op.bettorId}` : phoneKey(op) || `jugada ${op.id}`;
+    const key = op.bettorId ? `agenda ${op.bettorId} ${phoneKey(op)}` : switched(op) ? `virado ${phoneKey(op)}` : `jugada ${op.id}`;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(op);
   }
 
-  const make = (type, ops) => {
-    const kind = KIND_OF[type];
+  return [...groups.values()].map((ops) => {
+    const both = ops[0].bettorId ? new Set(ops.map((op) => op.side)).size > 1 : switched(ops[0]);
+    const type = both ? 'SWITCHED_BOTH' : singleType(ops[0]);
     const data = accumulated(ops[0].bettorId ? balances?.get(ops[0].bettorId) : null);
-    const values = valuesOf(ops, kind, round, data, compare);
     return {
       type,
       phone: ops[0].phone,
       phoneE164: ops[0].phoneE164 ?? null,
       names: [...new Set(ops.map((op) => op.name).filter(Boolean))],
       ops,
-      text: header + renderWithin(texts[kind], values, compare ? null : data.today, MESSAGE_MAX - header.length),
+      text: header + render(texts[KIND_OF[type]], valuesOf(ops, round, data, compare), compare ? null : data.today, max),
     };
-  };
-
-  return [...groups.values()].flatMap((ops) => {
-    if (ops[0].bettorId) return [make(new Set(ops.map((op) => op.side)).size > 1 ? 'SWITCHED_BOTH' : singleType(ops[0]), ops)];
-    return ops.some((op) => op.whatsappType === 'SWITCHED_BOTH') ? [make('SWITCHED_BOTH', ops)] : ops.map((op) => make(singleType(op), [op]));
   });
 }
 
@@ -314,24 +333,28 @@ export const describeMessages = (messages) =>
 
 /* ───────────────────────── Vista previa de los textos ───────────────────────── */
 
-const SAMPLE_DATE = '2027-01-01';
-/** OSNEL contra RAIDKEL en la pelea 25: gana, pierde, o juega a los dos lados. */
+const SAMPLE_DATE = '2027-01-01'; // un viernes
+const SAMPLE_MONDAY = '2026-12-28';
+/** OSNEL contra RAIDKEL en la pelea 25: gana, pierde, o juega a los dos lados. Gana el lado Azul. */
 const SAMPLE_BETS = { win: [['AZUL', 20]], loss: [['BLANCO', 20]], both: [['AZUL', 20], ['BLANCO', 10]] };
 
+/** Los mismos datos de ejemplo que el servidor, por el mismo código que arma los mensajes reales. */
 function sampleCaption(region, kind, template) {
   const operations = SAMPLE_BETS[kind].flatMap(([side, amount], index) => {
     const won = side === 'AZUL';
-    const op = { side, amount, won, net: won ? round2(amount * 0.95) : 0, pair: index + 1 };
+    const net = won ? round2(amount * 0.95) : 0;
+    const op = { side, amount, won, net, payout: won ? amount + net : 0, pair: index + 1 };
     return [
       { ...op, id: `o${index}`, bettorId: 'osnel', name: 'Osnel', phone: '1' },
       { ...op, id: `r${index}`, name: 'Raidkel', side: won ? 'BLANCO' : 'AZUL', sendable: false },
     ];
   });
   const net = sum(operations.filter((op) => op.bettorId), (op) => (op.won ? op.net : -op.amount));
-  const total = [{ amount: net, currency: 'USD' }];
-  const fights = [{ number: 25, date: SAMPLE_DATE, amount: net, currency: 'USD', contrarios: ['Raidkel'], current: true }];
+  const fight = (date, number, amount, current = false) => ({ date, number, createdMs: number, amount, currency: 'USD', contrarios: ['Raidkel'], current });
+  // Antes de esta, el lunes una ganada y hoy una ganada y una perdida
+  const fights = [fight(SAMPLE_MONDAY, 7, 20), fight(SAMPLE_DATE, 23, 19), fight(SAMPLE_DATE, 24, -19), fight(SAMPLE_DATE, 25, net, true)];
   const round = { region, currency: 'USD', exchangeRate: 400, winner: 'AZUL', fightNumber: 25, fightDate: SAMPLE_DATE, operations };
-  const balances = new Map([['osnel', { today: total, week: total, fights }]]);
+  const balances = new Map([['osnel', { currency: 'USD', fights }]]);
   return buildMessages(round, { balances, templates: { [kind]: template } })[0].text;
 }
 

@@ -133,9 +133,9 @@ export function bettorHistory(id, { limit, offset }) {
 /* ───────────────────────── Peleas ───────────────────────── */
 
 /**
- * Acumulados de cada apostador de la ronda, con todas sus peleas vigentes de la semana y en la moneda de su
- * mensaje: el saldo del día, el de la semana y cada pelea con su contrario. Cada pelea se convierte con su cambio
- * o, si no tiene, con el de esta; sin ninguno, va aparte.
+ * Las peleas de la semana de cada apostador de la ronda, con la que se está armando, ya en la moneda de su mensaje y
+ * con su contrario: de ahí salen los saldos y las listas. Cada pelea se convierte con su cambio o, si no tiene, con
+ * el de esta; sin ninguno, va aparte.
  */
 export function fightBalances(round) {
   const monday = weekStart(round.fightDate);
@@ -155,17 +155,13 @@ export function fightBalances(round) {
           current: fight === round,
           number: fight.fightNumber,
           date: fight.fightDate,
+          createdMs: fight.createdAt ? Date.parse(fight.createdAt) : Infinity, // la que todavía no se guardó va última
           currency: same ? fight.currency : told,
           amount: same ? sumNet(own(fight)) : exchange(sumNet(own(fight)), told, rate),
           contrarios: opponentNames(operations.filter((op) => op.bettorId === id), operations),
         };
       });
-      const balance = (list) => {
-        const total = new Map([[told, 0]]);
-        list.forEach(({ currency, amount }) => total.set(currency, round2((total.get(currency) ?? 0) + amount)));
-        return [...total].filter(([currency, amount]) => currency === told || amount !== 0).map(([currency, amount]) => ({ currency, amount }));
-      };
-      return [id, { today: balance(fights.filter((fight) => fight.date === round.fightDate)), week: balance(fights), fights }];
+      return [id, { currency: told, fights }];
     }),
   );
 }

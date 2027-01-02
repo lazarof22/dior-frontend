@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
+import CircularProgress from '@mui/material/CircularProgress';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
@@ -23,6 +24,8 @@ const CODE_STEPS = [
   'Abajo, toca Vincular con el número de teléfono.',
   'Escribe el código.',
 ];
+/** Vinculando, la conexión se reinicia un momento; si sigue caída este tiempo, no se llegó a vincular. */
+const DOWN_MS = 30_000;
 const NO_CODE = 'No se pudo pedir el código. Espera un momento e inténtalo de nuevo.';
 const BY_CODE = {
   ALREADY_CONNECTED: 'Ese WhatsApp ya está vinculado.',
@@ -77,7 +80,7 @@ function CodeCard({ pairing }) {
         <span>{code.slice(4)}</span>
       </Box>
       <Typography variant="body2" sx={{ fontWeight: 700, color: left.finished ? 'warning.main' : 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>
-        {left.finished ? 'El código venció. Pide otro.' : `Vence en ${minutes}:${String(left.seconds).padStart(2, '0')}`}
+        {left.finished ? 'Se acabó el tiempo. Si ya escribiste el código, espera un momento; si no, pide otro.' : `Vence en ${minutes}:${String(left.seconds).padStart(2, '0')}`}
       </Typography>
       <Button
         variant="contained"
@@ -95,26 +98,54 @@ function CodeCard({ pairing }) {
   );
 }
 
+/** El teléfono ya respondió y todavía no quedó conectado: solo hay que esperar. */
+function Linking() {
+  return (
+    <Box role="status" sx={{ p: 2.5, borderRadius: '20px', textAlign: 'center', backgroundColor: alpha(colors.mint, 0.08), border: `1px solid ${alpha(colors.mint, 0.45)}` }}>
+      <CircularProgress size={32} aria-label="Vinculando" />
+      <Typography variant="h6" component="p" sx={{ mt: 1 }}>
+        Vinculando…
+      </Typography>
+      <Typography variant="body2" sx={{ mt: 0.5, color: 'text.secondary' }}>
+        Si ya escribiste el código, espera un momento. No hace falta hacer nada más.
+      </Typography>
+    </Box>
+  );
+}
+
 /**
  * Vincular con el número de teléfono: se pide un código y se escribe en WhatsApp. El código vigente lo dice el
  * servidor (`pairing`), así sigue ahí al volver de WhatsApp. `refresh()` vuelve a consultar la conexión.
+ *
+ * Cuando el teléfono acepta el código, el servidor deja de mandarlo y tarda un poco en quedar conectado: se
+ * muestra «Vinculando…». Solo se da por perdido si vuelve el QR o la conexión sigue caída.
  */
-export default function PairingCode({ pairing, refresh }) {
+export default function PairingCode({ status, pairing, refresh }) {
   const [regionCode] = useRegion();
   const [value, setValue] = useState(() => (pairing ? parsePhone(pairing.phone, regionCode) : { country: defaultCountry(regionCode), number: '' }));
   const [submitted, setSubmitted] = useState(false);
   const [busy, setBusy] = useState(null); // 'ask' | 'cancel'
   const [error, setError] = useState(null);
-  const [hadCode, setHadCode] = useState(Boolean(pairing));
+  const [seen, setSeen] = useState(pairing ? 'live' : null); // 'live': hubo un código · 'gone': ya no sirve
   const runningRef = useRef(false); // un doble toque no pide dos veces
 
   // El número del código queda escrito para pedir otro sin teclearlo
   const current = pairing?.phone;
   useEffect(() => {
     if (!current) return;
-    setHadCode(true);
+    setSeen('live');
     setValue(parsePhone(current, regionCode));
   }, [current, regionCode]);
+
+  const waiting = seen === 'live' && !pairing && !busy;
+  useEffect(() => {
+    if (!waiting) return undefined;
+    if (status === 'qr') setSeen('gone');
+    if (status !== 'disconnected') return undefined;
+    const timer = setTimeout(() => setSeen('gone'), DOWN_MS);
+    return () => clearTimeout(timer);
+  }, [waiting, status]);
+  const linking = waiting && status !== 'qr';
 
   const run = async (name, action) => {
     if (runningRef.current) return;
@@ -124,6 +155,7 @@ export default function PairingCode({ pairing, refresh }) {
     try {
       await action();
     } catch (e) {
+      if (name === 'ask') setSeen(null);
       setError(name === 'cancel' ? getErrorMessage(e, 'No se pudo cancelar el código. Inténtalo de nuevo.') : problemOf(e));
     }
     await refresh();
@@ -134,7 +166,7 @@ export default function PairingCode({ pairing, refresh }) {
   const cancel = () =>
     run('cancel', async () => {
       await cancelPairingCode();
-      setHadCode(false);
+      setSeen(null);
     });
 
   const numberProblem = phoneError(value);
@@ -143,6 +175,14 @@ export default function PairingCode({ pairing, refresh }) {
     setSubmitted(true);
     if (!numberProblem) ask(composePhone(value));
   };
+  if (linking) {
+    return (
+      <Box sx={{ mt: 2.5, maxWidth: 480 }}>
+        <Linking />
+      </Box>
+    );
+  }
+
   const alert = error && (
     <Alert severity="error" sx={{ mt: 2 }}>
       {error}
@@ -166,7 +206,7 @@ export default function PairingCode({ pairing, refresh }) {
         </Box>
       ) : (
         <Box component="form" noValidate onSubmit={submit}>
-          {hadCode && (
+          {seen === 'gone' && (
             <Typography variant="body2" role="status" sx={{ mb: 2, fontWeight: 700, color: 'warning.main' }}>
               El código ya no sirve: venció o se canceló. Pide otro.
             </Typography>

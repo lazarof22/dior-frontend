@@ -142,7 +142,8 @@ function calculate(config) {
 }
 
 /** Identifica los mensajes que se vieron: si al guardar ya no son esos, no se guarda nada. */
-const previewTokenOf = ({ fightDate, fightNumber }, messages) => JSON.stringify([fightDate, fightNumber, messages.map(({ phone, text }) => [phone, text])]);
+const previewTokenOf = ({ fightDate, fightNumber, templates }, messages) =>
+  JSON.stringify([fightDate, fightNumber, templates && KINDS.map((kind) => templates[kind]), messages.map(({ phone, text }) => [phone, text])]);
 function checkPreview(token, round, messages) {
   if (token && token !== previewTokenOf(round, messages)) {
     throw new ApiError(409, 'PREVIEW_CHANGED', 'Los mensajes cambiaron desde la vista previa: no se guardó nada, revisalos otra vez');
@@ -376,19 +377,24 @@ function editRound(config, id) {
 
 /* ───────────────────────── Textos de los mensajes ───────────────────────── */
 
-const checkRegion = (region) => {
-  if (!['CUBA', 'RD'].includes(region)) throw validationError('region inválida (esperado RD o CUBA).');
-  return region;
-};
+const REGION_NAMES = ['CUBA', 'RD'];
+
+/** Rechaza el cuerpo como el backend: nombra cada campo que falta. */
+function checkBody(body, { region = false } = {}) {
+  const issues = KINDS.filter((kind) => typeof body[kind] !== 'string').map((kind) => `${kind}: ${kind} es obligatorio y debe ser un texto`);
+  if (region && !REGION_NAMES.includes(body.region)) issues.push('region: region inválida (esperado RD o CUBA)');
+  if (issues.length) throw validationError(`Cuerpo inválido: ${issues.join('; ')}`);
+}
 
 const messageTemplates = () => [200, { templates: getTemplates(), defaults: DEFAULT_TEMPLATES, fields: FIELDS, maxLength: TEMPLATE_MAX }];
 
 /** Guarda los tres textos de una región; si alguno no vale, no guarda ninguno. */
 function saveRegionTemplates(config, region) {
-  checkRegion(region);
+  if (!REGION_NAMES.includes(region)) throw validationError(`region inválida: ${region} (esperado RD o CUBA)`);
   const body = parseJson(config.data);
-  const error = KINDS.map((kind) => namedTemplateError(kind, body[kind])).find(Boolean);
-  if (error) throw validationError(error);
+  checkBody(body);
+  const errors = KINDS.map((kind) => namedTemplateError(kind, body[kind])).filter(Boolean);
+  if (errors.length) throw validationError(errors.join(' '));
   const texts = Object.fromEntries(KINDS.map((kind) => [kind, normalizeTemplate(body[kind])]));
   saveTemplates(region, texts);
   return [200, { region, templates: texts }];
@@ -396,7 +402,8 @@ function saveRegionTemplates(config, region) {
 
 function previewMessageTemplates(config) {
   const body = parseJson(config.data);
-  return [200, previewTemplates(checkRegion(body.region), body)];
+  checkBody(body, { region: true });
+  return [200, previewTemplates(body.region, body)];
 }
 
 /* ───────────────────────── WhatsApp ───────────────────────── */
