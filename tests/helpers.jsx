@@ -46,3 +46,19 @@ export function turningScreen() {
     },
   };
 }
+
+/** Pantalla de computadora ancha: responde que sí a las consultas de ancho mínimo. → restaurar() */
+export function desktopScreen() {
+  const before = window.matchMedia;
+  window.matchMedia = (query) => ({
+    matches: /min-width/.test(query) && !/max-width/.test(query),
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
+  });
+  return () => {
+    window.matchMedia = before;
+  };
+}

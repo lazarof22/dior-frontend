@@ -165,7 +165,7 @@ describe('modo demo', () => {
   const texts = (data) => buildMessages(normalizeRound({ ...settle(validateRoundBody(data)), fightNumber: 1, fightDate: '2026-12-25' })).map((m) => m.text);
 
   it('un solo mensaje por persona, con el total de sus apuestas', () => {
-    expect(texts(body([bet(20), rival(20), bet(100, { pair: 2 }), rival(100, { pair: 2 })]))).toEqual(['KOKI GANAS $114 USD contra RIVAL ✅']);
+    expect(texts(body([bet(20), rival(20), bet(100, { pair: 2 }), rival(100, { pair: 2 })]))).toEqual(['KOKI\n🟢 GANAS $19 USD contra RIVAL\n🟢 GANAS $95 USD contra RIVAL']);
   });
 
   it('escribe en la moneda elegida, con el cambio de la pelea', () => {

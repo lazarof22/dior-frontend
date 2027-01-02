@@ -23,7 +23,9 @@ import {
   DEFAULT_TEMPLATES,
   describeMessages,
   FIELDS,
+  isPerPerson,
   KINDS,
+  LINE_MAX,
   namedTemplateError,
   normalizeTemplate,
   phoneKey,
@@ -33,6 +35,7 @@ import {
 import * as whatsapp from './mockWhatsapp';
 import { ApiError, countMessages, diffMessages, messageType, resolvePhone, resolvePhones, settle, templatesOf, validateRoundBody, validationError } from './mockEngine';
 import { CURRENCIES, MAX_PHOTO_MB, PHOTO_TYPES, REASON_MAX } from '@/config/app';
+import { nameKey } from '@/utils/bettorName';
 import { round2 } from '@/utils/format';
 import { normalizeRound } from '@/api/normalizers';
 
@@ -93,7 +96,6 @@ const parseJson = (raw, fallback = {}) => {
 const readHeader = (config, name) => config.headers?.get?.(name) ?? config.headers?.[name] ?? null;
 const hasBearer = (config) => String(readHeader(config, 'Authorization') ?? '').startsWith('Bearer ');
 const upper = (value) => String(value ?? '').trim().toUpperCase();
-const digitsOf = (value) => String(value ?? '').replace(/\D/g, '');
 
 const notFound = () => new ApiError(404, 'NOT_FOUND', 'Ronda no encontrada.');
 const roundVoided = () => new ApiError(409, 'ROUND_VOIDED', 'La ronda ya está anulada.');
@@ -105,20 +107,23 @@ function readReason(value) {
   return text || null;
 }
 
+/** La persona de una jugada guardada, como la mira `diffMessages` (`keyOf` recibe la forma del panel). */
+const keyed = (keyOf) => (entry) => keyOf({ ...entry, name: entry.bettorName });
+
 /** Jugadas listas para guardar: con id y el estado de su WhatsApp (los pendientes se encolan ahora). */
-function toStoredEntries(roundId, entries, previousByPhone = new Map(), resendKeys = new Set()) {
+function toStoredEntries(roundId, entries, previousByKey = new Map(), resendKeys = new Set(), keyOf = phoneKey) {
   const now = new Date().toISOString();
   return entries.map((entry, index) => {
-    const key = digitsOf(entry.phoneE164) || digitsOf(entry.phone);
+    const key = keyed(keyOf)(entry);
     const stored = { id: `${roundId}-${index + 1}`, ...entry, whatsappStatus: 'PENDING', whatsappError: null, queuedAt: now };
 
     if (!entry.sendable) {
       // El teléfono no resuelve a la región: la jugada se guarda igual, pero sin WhatsApp
       stored.whatsappStatus = 'FAILED';
       stored.whatsappError = 'invalid_phone';
-    } else if (!resendKeys.has(key) && previousByPhone.has(key)) {
-      // Teléfono cuyo mensaje no cambia en una edición: conserva su estado de envío
-      const { whatsappStatus, whatsappError, queuedAt } = previousByPhone.get(key);
+    } else if (!resendKeys.has(key) && previousByKey.has(key)) {
+      // Quien no recibe nada en una edición conserva su estado de envío
+      const { whatsappStatus, whatsappError, queuedAt } = previousByKey.get(key);
       Object.assign(stored, { whatsappStatus, whatsappError, queuedAt });
     }
     return stored;
@@ -134,8 +139,17 @@ function login(config) {
   return [200, { token: `mock-token-${Date.now()}`, tokenType: 'Bearer', expiresIn: 28_800, operator: MOCK_OPERATOR }];
 }
 
-/** La liquidación de un cuerpo ya resuelto, con el «sin 5 %» que diga la agenda (o lo guardado en `previous`). */
-const settleBody = (body, previous) => settle(validateRoundBody(withExemptions(body, previous)));
+/** Los textos con que queda una ronda editada: los suyos, salvo que cambie de región. */
+const editTemplates = (round, region) => (region === round.region ? templatesOf(round) : getTemplates()[region]);
+
+/**
+ * La liquidación de un cuerpo ya resuelto, con el «sin 5 %» que diga la agenda (o lo guardado en `previous`) y la
+ * forma de reconocer a una persona que corresponda a sus textos.
+ */
+function settleBody(body, previous) {
+  const valid = validateRoundBody(withExemptions(body, previous));
+  return settle({ ...valid, byName: !previous || isPerPerson(editTemplates(previous, valid.region)) });
+}
 
 function calculate(config) {
   return [200, settleBody(parseJson(config.data))];
@@ -143,7 +157,7 @@ function calculate(config) {
 
 /** Identifica los mensajes que se vieron: si al guardar ya no son esos, no se guarda nada. */
 const previewTokenOf = ({ fightDate, fightNumber, templates }, messages) =>
-  JSON.stringify([fightDate, fightNumber, templates && KINDS.map((kind) => templates[kind]), messages.map(({ phone, text }) => [phone, text])]);
+  JSON.stringify([fightDate, fightNumber, templates, messages.map(({ phone, text }) => [phone, text])]);
 function checkPreview(token, round, messages) {
   if (token && token !== previewTokenOf(round, messages)) {
     throw new ApiError(409, 'PREVIEW_CHANGED', 'Los mensajes cambiaron desde la vista previa: no se guardó nada, revisalos otra vez');
@@ -294,20 +308,22 @@ function applyEdit(round, settlement, { fightNumber }) {
     ...round,
     ...settlement,
     // La pelea conserva sus textos; si cambia de región, toma los vigentes de la nueva
-    templates: settlement.region === round.region ? templatesOf(round) : getTemplates()[settlement.region],
+    templates: editTemplates(round, settlement.region),
     exchangeRate: settlement.exchangeRate ?? null,
     fightNumber: fightNumber == null ? round.fightNumber : pickFightNumber(fightNumber, round.fightDate),
   };
 }
 
 /** Las correcciones que saldrían de una edición, con el saldo de ahora. */
-function correctionsOf(edited, { resend }) {
-  const resendKeys = new Set(resend.map((item) => digitsOf(item.phone)));
+function correctionsOf(edited, { keyOf, resendKeys }) {
   const balances = edited.fightDate ? fightBalances(edited) : undefined;
   return buildMessages(normalizeRound(edited), { correction: true, balances, templates: templatesOf(edited) }).filter((message) =>
-    resendKeys.has(phoneKey(message.ops[0])),
+    resendKeys.has(keyOf(message.ops[0])),
   );
 }
+
+/** El informe de una edición tal como lo responde la API. */
+const reportOf = ({ resend, unchanged, removed }) => ({ resend, unchanged, removed });
 
 function editPreview(config, id) {
   const round = getRound(id);
@@ -317,8 +333,8 @@ function editPreview(config, id) {
   const body = parseJson(config.data);
   const settlement = settleBody(resolveBettors(body, round), round);
   const edited = applyEdit(round, settlement, body);
-  const messages = diffMessages(round, edited);
-  const corrections = correctionsOf(edited, messages);
+  const diff = diffMessages(round, edited);
+  const corrections = correctionsOf(edited, diff);
   const rounds = getRounds();
   const before = summarizeBank(rounds);
   const after = summarizeBank(rounds.map((item) => (item.id === round.id ? edited : item)));
@@ -330,7 +346,7 @@ function editPreview(config, id) {
       revision: round.revision,
       settlement,
       bank: { before, after, delta: bankDelta(before, after) },
-      messages,
+      messages: reportOf(diff),
       previews: describeMessages(corrections),
       fightNumberTaken: isFightNumberTaken(edited),
       previewToken: previewTokenOf(edited, corrections),
@@ -355,24 +371,23 @@ function editRound(config, id) {
   const edited = applyEdit(settled, settlement, body);
   const diff = diffMessages(settled, edited);
   checkPreview(body.previewToken, edited, correctionsOf(edited, diff));
-  const resendKeys = new Set(diff.resend.map((item) => digitsOf(item.phone)));
-  const previousByPhone = new Map();
+  const previousByKey = new Map();
   settled.entries.forEach((entry) => {
-    const key = digitsOf(entry.phoneE164) || digitsOf(entry.phone);
-    if (!previousByPhone.has(key)) previousByPhone.set(key, entry);
+    const key = keyed(diff.keyOf)(entry);
+    if (!previousByKey.has(key)) previousByKey.set(key, entry);
   });
 
   const updated = saveRound({
     ...edited,
-    entries: toStoredEntries(round.id, settlement.entries, previousByPhone, resendKeys),
+    entries: toStoredEntries(round.id, settlement.entries, previousByKey, diff.resendKeys, diff.keyOf),
     revision: round.revision + 1,
     editedAt: new Date().toISOString(),
     lastEditReason: reason,
   });
 
   // Mensajes de corrección encolados: uno por cada persona afectada
-  const queued = buildMessages(normalizeRound(updated), { templates: templatesOf(updated) }).filter((message) => resendKeys.has(phoneKey(message.ops[0]))).length;
-  return [200, { round: presentRound(updated), bank: summarizeBank(), queued, messages: diff }];
+  const queued = correctionsOf(updated, diff).length;
+  return [200, { round: presentRound(updated), bank: summarizeBank(), queued, messages: reportOf(diff) }];
 }
 
 /* ───────────────────────── Textos de los mensajes ───────────────────────── */
@@ -386,9 +401,12 @@ function checkBody(body, { region = false } = {}) {
   if (issues.length) throw validationError(`Cuerpo inválido: ${issues.join('; ')}`);
 }
 
-const messageTemplates = () => [200, { templates: getTemplates(), defaults: DEFAULT_TEMPLATES, fields: FIELDS, maxLength: TEMPLATE_MAX }];
+const messageTemplates = () => [
+  200,
+  { templates: getTemplates(), defaults: DEFAULT_TEMPLATES, fields: FIELDS, maxLength: TEMPLATE_MAX, lineMaxLength: LINE_MAX },
+];
 
-/** Guarda los tres textos de una región; si alguno no vale, no guarda ninguno. */
+/** Guarda los cinco textos de una región; si alguno no vale, no guarda ninguno. */
 function saveRegionTemplates(config, region) {
   if (!REGION_NAMES.includes(region)) throw validationError(`region inválida: ${region} (esperado RD o CUBA)`);
   const body = parseJson(config.data);
@@ -416,8 +434,11 @@ function activeRound(id) {
   return settlePending(round);
 }
 
-/** Las apuestas de un apostador de la agenda en una pelea salen en un solo mensaje. */
-const sharesMessage = (a, b) => Boolean(a.bettorId) && a.bettorId === b.bettorId;
+/** Las apuestas de una persona en una pelea salen en un solo mensaje (a mano, desde las varias apuestas). */
+function sharesMessage(a, b, round) {
+  if (a.bettorId || b.bettorId) return a.bettorId === b.bettorId;
+  return isPerPerson(templatesOf(round)) && phoneKey(a) === phoneKey(b) && nameKey(a.bettorName) === nameKey(b.bettorName);
+}
 
 const queuedNow = () => ({ whatsappStatus: 'PENDING', whatsappError: null, queuedAt: new Date().toISOString() });
 
@@ -442,7 +463,7 @@ function resend(config, id) {
     if (reason) skipped.push({ entryId, reason });
     else {
       if (!requeued.has(entry.id)) messages += 1;
-      round.entries.filter((item) => item === entry || sharesMessage(item, entry)).forEach((item) => requeued.add(item.id));
+      round.entries.filter((item) => item === entry || sharesMessage(item, entry, round)).forEach((item) => requeued.add(item.id));
     }
   });
 
@@ -456,12 +477,17 @@ function fixPhone(config, id, entryId) {
   const round = activeRound(id);
   const target = round.entries.find((entry) => entry.id === entryId);
   if (!target) throw new ApiError(404, 'NOT_FOUND', 'La jugada no pertenece a esa ronda');
-  const moves = (entry) => entry === target || sharesMessage(entry, target);
+  const moves = (entry) => entry === target || sharesMessage(entry, target, round);
   if (round.entries.some((entry) => moves(entry) && entry.whatsappStatus === 'SENT')) throw new ApiError(409, 'ALREADY_SENT', 'La jugada ya se envió: el teléfono no se puede corregir');
 
   // Con el número nuevo puede cambiar quién "se vira" y si el teléfono sirve. La plata guardada no se toca.
-  const numbers = round.entries.map((entry) => ({ phone: moves(entry) ? phone : entry.phone, selectedColor: entry.selectedColor }));
-  const resolved = resolvePhones(round.region, numbers);
+  const numbers = round.entries.map(({ bettorId, bettorName, selectedColor, ...entry }, index) => ({
+    bettorId,
+    bettorName,
+    selectedColor,
+    phone: moves(round.entries[index]) ? phone : entry.phone,
+  }));
+  const resolved = resolvePhones(round.region, numbers, { byName: isPerPerson(templatesOf(round)) });
   const updated = saveRound({
     ...round,
     revision: round.revision + (phone === target.phone ? 0 : 1),

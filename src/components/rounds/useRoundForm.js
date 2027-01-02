@@ -108,8 +108,8 @@ export default function useRoundForm({ region, initial, agenda, disabled = false
   // Lo que viaja: el número completo, o el guardado tal cual si nadie lo tocó (reescribirlo contaría como un
   // cambio y reenviaría su mensaje). Si cambia la región va completo: un número local pasaría a ser de otro país.
   const phones = useMemo(() => rows.map((r) => (!r.manual ? (r.bettor?.phone ?? '') : r.savedPhone && r.savedRegion === region.code ? r.savedPhone : composePhone(rowPhone(r, region.code)))), [rows, region.code]);
-  // Filas cuyo teléfono apuesta a los dos lados → "Se vira (Ambos bandos)"
-  const virados = useMemo(() => viradoFlags(rows.map((r, i) => ({ side: r.side, phone: phones[i] }))), [rows, phones]);
+  // Filas de una persona que apuesta a los dos lados → "Se vira (Ambos bandos)"
+  const virados = useMemo(() => viradoFlags(rows.map((r, i) => ({ side: r.side, name: r.name, phone: phones[i] }))), [rows, phones]);
   // Lo escrito y, en una ronda en CUP, su monto real en pesos fila por fila (así suma el backend)
   const parsed = useMemo(() => rows.map((r) => parseAmount(r.amount, r.currency)), [rows]);
   const converted = useMemo(

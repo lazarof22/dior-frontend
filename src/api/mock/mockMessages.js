@@ -1,4 +1,5 @@
 import { EXCHANGE_RATE } from '@/config/app';
+import { nameKey } from '@/utils/bettorName';
 import { formatMoney, formatRate, round2 } from '@/utils/format';
 import { opponentsOf } from '@/utils/pairs';
 import { REGIONS } from '@/utils/regions';
@@ -6,11 +7,12 @@ import { REGIONS } from '@/utils/regions';
 /**
  * Textos de los mensajes en el modo demo, con las reglas del backend. Todo lo que arma un texto vive aquí:
  *
- *  - Cada región tiene tres textos: `win` (gana), `loss` (pierde) y `both` (apostó a los dos lados), con campos
- *    entre llaves (ver `FIELDS`). Cada pelea guarda los suyos al distribuirse.
- *  - Un apostador de la agenda recibe un solo mensaje por pelea, con el total de sus apuestas, en la moneda que
- *    se eligió para él (`messageCurrency`). Sin agenda, un teléfono con varias jugadas al mismo color recibe un
- *    mensaje por cada una; si apostó a los dos colores, uno solo.
+ *  - Cada región tiene cinco textos, con campos entre llaves (ver `FIELDS`): `win` y `loss` (la persona tiene una
+ *    apuesta en la pelea) y, si tiene dos o más, `many` con un renglón por apuesta hecho con `lineWin` o `lineLoss`.
+ *    Cada pelea guarda los suyos al distribuirse.
+ *  - Una persona recibe un solo mensaje por pelea, en la moneda que se eligió para ella (`messageCurrency`): la de
+ *    la agenda, o, a mano, mismo teléfono y mismo nombre.
+ *  - Una pelea guardada antes conserva sus textos (`win`, `loss`, `both`) y su forma de agrupar.
  *  - Un campo sin dato quita su línea, salvo que la línea diga quién o cuánto: ahí sale «—».
  *  - El reemplazo es de una sola pasada y el mensaje no pasa de 1024 caracteres.
  *  - Una jugada con `sendable: false` (teléfono sin WhatsApp) no recibe mensaje.
@@ -19,9 +21,13 @@ import { REGIONS } from '@/utils/regions';
 
 export const CORRECTION_HEADER = '⚠️ CORRECCIÓN';
 export const TEMPLATE_MAX = 600;
+export const LINE_MAX = 200;
 const MESSAGE_MAX = 1024;
-export const KINDS = ['win', 'loss', 'both'];
-const KIND_NAMES = { win: 'Cuando gana', loss: 'Cuando pierde', both: 'Cuando apostó a los dos lados' };
+/** Los mensajes que se mandan y los dos renglones de `many`. */
+const CAPTIONS = ['win', 'loss', 'many'];
+const LINES = ['lineWin', 'lineLoss'];
+export const KINDS = [...CAPTIONS, ...LINES];
+const KIND_NAMES = { win: 'Cuando gana', loss: 'Cuando pierde', many: 'Varias apuestas', lineWin: 'Renglón si ganó', lineLoss: 'Renglón si perdió' };
 const NO_OPPONENT = 'otro apostador';
 const MAX_NAMES = 10;
 
@@ -29,12 +35,16 @@ const lines = (...rows) => rows.join('\n');
 const CUBA_TEXTS = {
   win: lines('{NOMBRE} GANAS {monto} contra {CONTRARIO} ✅', '📊 Hoy vas {hoy}'),
   loss: lines('{NOMBRE} PIERDES {monto} contra {CONTRARIO} ❌', '📊 Hoy vas {hoy}'),
-  both: lines('{NOMBRE} apostaste a los dos lados contra {CONTRARIO}', '🟢 Ganas {gana}', '🔴 Pierdes {pierde}', '📊 Hoy vas {hoy}'),
+  many: lines('{NOMBRE}', '{detalle}', '📊 Hoy vas {hoy}'),
+  lineWin: '🟢 GANAS {monto} contra {CONTRARIO}',
+  lineLoss: '🔴 PIERDES {monto} contra {CONTRARIO}',
 };
 export const DEFAULT_TEMPLATES = {
   CUBA: CUBA_TEXTS,
-  RD: Object.fromEntries(KINDS.map((kind) => [kind, `PELEA {pelea}\n${CUBA_TEXTS[kind]}`])),
+  RD: { ...CUBA_TEXTS, ...Object.fromEntries(CAPTIONS.map((kind) => [kind, `PELEA {pelea}\n${CUBA_TEXTS[kind]}`])) },
 };
+/** Si la pelea guardó textos de varias apuestas: las de antes no los tienen y siguen como entonces. */
+export const isPerPerson = (templates) => templates?.many != null;
 
 const BALANCES = ['📊 Hoy vas {hoy}', '📆 Acumulado Semana: {semana}'];
 /** El texto de antes, dicho con estos campos: el que conservan las peleas guardadas sin textos propios. */
@@ -44,38 +54,41 @@ export const LEGACY_TEMPLATES = {
   both: lines('{NOMBRE} PELEA {pelea}', 'Bando ganador: {lado_ganador}', '🟢 Ganas {gana}', '🔴 Pierdes {pierde}', ...BALANCES),
 };
 
-const field = (group, key, label, example, kinds = KINDS) => ({ key, label, group, example, kinds });
+const field = (group, key, label, example, kinds, common = false) => ({ key, label, group, example, kinds, common });
+const ONE_BET = ['win', 'loss', 'lineWin', 'lineLoss'];
 export const FIELDS = [
-  field('Quién', 'NOMBRE', 'Nombre en mayúsculas', 'OSNEL'),
-  field('Quién', 'nombre', 'Nombre', 'Osnel'),
-  field('Quién', 'CONTRARIO', 'Contrario en mayúsculas', 'RAIDKEL'),
-  field('Quién', 'contrario', 'Contrario', 'Raidkel'),
-  field('Esta pelea', 'pelea', 'Número de pelea', '25'),
-  field('Esta pelea', 'fecha', 'Fecha', '02/01/2027'),
-  field('Esta pelea', 'dia', 'Día de la semana', 'viernes'),
-  field('Esta pelea', 'region', 'Región', 'Cuba'),
-  field('Esta pelea', 'lado_ganador', 'Lado que ganó', 'Azul'),
-  field('Esta pelea', 'su_lado', 'Su lado', 'Azul', ['win', 'loss']),
-  field('Esta pelea', 'moneda', 'Moneda', 'USD'),
-  field('Esta pelea', 'cambio', 'Tipo de cambio', '400'),
-  field('Dinero', 'apostado', 'Lo que apostó', '$20 USD'),
-  field('Dinero', 'apostado_contrario', 'Lo que apostó su contrario', '$20 USD'),
-  field('Dinero', 'monto', 'Lo que gana o pierde', '$19 USD', ['win', 'loss']),
-  field('Dinero', 'cobra', 'Lo que cobra (su apuesta y la ganancia)', '$39 USD', ['win']),
-  field('Dinero', 'gana', 'Lo que gana', '$19 USD', ['both']),
-  field('Dinero', 'pierde', 'Lo que pierde', '$10 USD', ['both']),
-  field('Dinero', 'resultado', 'Resultado de la pelea', '$9 USD arriba 🟢', ['both']),
-  field('Acumulados', 'hoy', 'Acumulado de hoy', '$20 USD abajo 🔴'),
-  field('Acumulados', 'semana', 'Acumulado de la semana', '$20 USD arriba 🟢'),
-  field('Acumulados', 'lista_hoy', 'Lista de las peleas de hoy', 'PELEA 3 🟢 $19 USD contra RAIDKEL'),
-  field('Acumulados', 'lista_semana', 'Lista de los días de la semana', 'Lunes 28: $20 USD arriba 🟢'),
-  field('Acumulados', 'peleas_hoy', 'Cantidad de peleas de hoy', '3'),
-  field('Acumulados', 'ganadas_hoy', 'Peleas ganadas hoy', '2'),
-  field('Acumulados', 'perdidas_hoy', 'Peleas perdidas hoy', '1'),
+  field('Quién', 'NOMBRE', 'Nombre en mayúsculas', 'OSNEL', KINDS, true),
+  field('Quién', 'nombre', 'Nombre', 'Osnel', KINDS),
+  field('Quién', 'CONTRARIO', 'Contrario en mayúsculas', 'RAIDKEL', KINDS, true),
+  field('Quién', 'contrario', 'Contrario', 'Raidkel', KINDS),
+  field('Esta pelea', 'pelea', 'Número de pelea', '25', CAPTIONS, true),
+  field('Esta pelea', 'fecha', 'Fecha', '01/01/2027', CAPTIONS),
+  field('Esta pelea', 'dia', 'Día de la semana', 'viernes', CAPTIONS),
+  field('Esta pelea', 'region', 'Región', 'Cuba', CAPTIONS),
+  field('Esta pelea', 'lado_ganador', 'Lado que ganó', 'Azul', CAPTIONS),
+  field('Esta pelea', 'su_lado', 'Su lado', 'Azul', ONE_BET),
+  field('Esta pelea', 'moneda', 'Moneda', 'USD', CAPTIONS),
+  field('Esta pelea', 'cambio', 'Tipo de cambio', '400', CAPTIONS),
+  field('Esta pelea', 'detalle', 'Un renglón por cada apuesta', '🟢 GANAS $19 USD contra MARIO', ['many'], true),
+  field('Esta pelea', 'apuestas', 'Cantidad de apuestas', '3', ['many']),
+  field('Dinero', 'apostado', 'Lo que apostó', '$20 USD', KINDS),
+  field('Dinero', 'apostado_contrario', 'Lo que apostó su contrario', '$20 USD', KINDS),
+  field('Dinero', 'monto', 'Lo que gana o pierde', '$19 USD', ONE_BET, true),
+  field('Dinero', 'cobra', 'Lo que cobra (su apuesta y la ganancia)', '$39 USD', ['win', 'lineWin']),
+  field('Dinero', 'gana', 'Lo que gana', '$19 USD', ['many']),
+  field('Dinero', 'pierde', 'Lo que pierde', '$10 USD', ['many']),
+  field('Dinero', 'resultado', 'Resultado de la pelea', '$9 USD arriba 🟢', ['many']),
+  field('Acumulados', 'hoy', 'Acumulado de hoy', '$20 USD abajo 🔴', CAPTIONS, true),
+  field('Acumulados', 'semana', 'Acumulado de la semana', '$20 USD arriba 🟢', CAPTIONS),
+  field('Acumulados', 'lista_hoy', 'Lista de las peleas de hoy', 'PELEA 3 🟢 $19 USD contra RAIDKEL', CAPTIONS, true),
+  field('Acumulados', 'lista_semana', 'Lista de los días de la semana', 'Lunes 28: $20 USD arriba 🟢', CAPTIONS),
+  field('Acumulados', 'peleas_hoy', 'Cantidad de peleas de hoy', '3', CAPTIONS),
+  field('Acumulados', 'ganadas_hoy', 'Peleas ganadas hoy', '2', CAPTIONS),
+  field('Acumulados', 'perdidas_hoy', 'Peleas perdidas hoy', '1', CAPTIONS),
 ];
 const ACCUMULATED = FIELDS.filter((item) => item.group === 'Acumulados').map((item) => item.key);
 /** Una línea con alguno de estos no se quita: lo que falte sale «—». */
-const ESSENTIAL = ['NOMBRE', 'nombre', 'monto', 'gana', 'pierde', 'resultado'];
+const ESSENTIAL = ['NOMBRE', 'nombre', 'monto', 'gana', 'pierde', 'resultado', 'detalle'];
 const PLACEHOLDER = /\{([^{}\n]*)\}/g;
 /** Caracteres de control salvo el salto de línea. */
 const CONTROL_CHARS = /[\u0000-\u0009\u000B-\u001F\u007F-\u009F]/;
@@ -84,10 +97,13 @@ const CONTROL_CHARS = /[\u0000-\u0009\u000B-\u001F\u007F-\u009F]/;
 
 export const normalizeTemplate = (text) => String(text ?? '').replace(/\r\n/g, '\n');
 
-/** Por qué ese texto no se puede guardar, o null. */
+/** Por qué ese texto no se puede guardar, o null. Los renglones son cortos y de una sola línea. */
 export function templateError(kind, text) {
   const template = normalizeTemplate(text);
+  const line = LINES.includes(kind);
   if (template.length === 0) return 'El texto está vacío.';
+  if (line && template.includes('\n')) return 'El renglón no puede tener saltos de línea.';
+  if (line && template.length > LINE_MAX) return `El renglón pasa de ${LINE_MAX} caracteres: acórtalo.`;
   if (template.length > TEMPLATE_MAX) return `El texto pasa de ${TEMPLATE_MAX} caracteres: acórtalo.`;
   if (CONTROL_CHARS.test(template)) return 'El texto tiene caracteres que no se pueden enviar, como tabulaciones. Bórralos.';
 
@@ -98,10 +114,10 @@ export function templateError(kind, text) {
     if (!known.kinds.includes(kind)) return `El campo ${placeholder} no se puede usar en este texto.`;
     used.add(key);
   }
-  if (!used.has('NOMBRE') && !used.has('nombre')) return 'Falta el nombre: agrega {NOMBRE} o {nombre}.';
-  if (kind !== 'both' && !used.has('monto')) return 'Falta {monto}: es lo que gana o pierde.';
-  if (kind === 'both' && !used.has('resultado') && !(used.has('gana') && used.has('pierde'))) {
-    return 'Falta el resultado: agrega {resultado}, o {gana} y {pierde}.';
+  if (!line && !used.has('NOMBRE') && !used.has('nombre')) return 'Falta el nombre: agrega {NOMBRE} o {nombre}.';
+  if (kind !== 'many' && !used.has('monto')) return 'Falta {monto}: es lo que gana o pierde.';
+  if (kind === 'many' && !used.has('detalle') && !used.has('resultado') && !(used.has('gana') && used.has('pierde'))) {
+    return 'Falta el detalle: agrega {detalle}, o {resultado}, o {gana} y {pierde}.';
   }
   return null;
 }
@@ -182,20 +198,30 @@ const cut = (text, max) => (text.length <= max ? text : `${text.slice(0, max - 1
 
 /**
  * El mensaje sin pasar de `max`: primero se quitan de `{lista_hoy}` las peleas más viejas (la de esta pelea queda
- * siempre) y, si aun así no entra, se corta el final.
+ * siempre); si no alcanza, `{detalle}` se queda con las primeras apuestas que entran y, por último, se corta el final.
  */
-function render(template, values, today, max) {
-  if (!today) return cut(fill(template, values), max);
+function render(template, values, today, detail, max) {
+  const more = (count, one, many) => (count === 1 ? `… y 1 ${one} más` : `… y ${count} ${many} más`);
+  const parts = { ...values };
+  let text;
+  const build = () => {
+    text = fill(template, parts);
+    return text.length > max;
+  };
+  const listToday = (items, dropped) => [...(dropped ? [more(dropped, 'pelea', 'peleas')] : []), ...items.map((item) => item.text)].join('\n');
 
-  const list = (items, dropped) => [
-    ...(dropped ? [dropped === 1 ? '… y 1 pelea más' : `… y ${dropped} peleas más`] : []),
-    ...items.map((item) => item.text),
-  ].join('\n');
-  let text = fill(template, { ...values, lista_hoy: list(today, 0) });
-  const older = today.filter((item) => !item.current);
-  for (let dropped = 1; text.length > max && dropped <= older.length; dropped += 1) {
+  if (today) parts.lista_hoy = listToday(today, 0);
+  if (detail) parts.detalle = detail.join('\n');
+  let over = build();
+  const older = today?.filter((item) => !item.current) ?? [];
+  for (let dropped = 1; over && dropped <= older.length; dropped += 1) {
     const gone = new Set(older.slice(0, dropped));
-    text = fill(template, { ...values, lista_hoy: list(today.filter((item) => !gone.has(item)), dropped) });
+    parts.lista_hoy = listToday(today.filter((item) => !gone.has(item)), dropped);
+    over = build();
+  }
+  for (let dropped = 1; over && detail && dropped <= detail.length; dropped += 1) {
+    parts.detalle = [...detail.slice(0, detail.length - dropped), more(dropped, 'apuesta', 'apuestas')].join('\n');
+    over = build();
   }
   return cut(text, max);
 }
@@ -246,13 +272,19 @@ function accumulated(data) {
   };
 }
 
-/** Los campos de un mensaje. `compare`: para saber si a alguien le cambió su resultado, sin acumulados. */
-function valuesOf(ops, round, data, compare) {
-  const { operations = [], currency: own = 'USD', exchangeRate = null, fightNumber = null, fightDate = null, winner = '' } = round;
-  const region = REGIONS[round.region] ?? REGIONS.CUBA;
+/** Quién y en qué moneda: lo que comparten el mensaje y sus renglones. */
+function moneyFor(ops, round) {
+  const { currency: own = 'USD', exchangeRate = null } = round;
   const currency = exchangeRate == null ? own : (ops[0].messageCurrency ?? own);
   const told = (value) => (exchangeRate == null || currency === own ? value : exchange(value, currency, exchangeRate));
-  const money = (value) => fightMoney(told(value), currency);
+  return { currency, told, money: (value) => fightMoney(told(value), currency) };
+}
+
+/** Los campos de un mensaje. `compare`: para saber si a alguien le cambió su resultado, sin acumulados. */
+function valuesOf(ops, round, data, compare) {
+  const { operations = [], exchangeRate = null, fightNumber = null, fightDate = null, winner = '' } = round;
+  const region = REGIONS[round.region] ?? REGIONS.CUBA;
+  const { currency, told, money } = moneyFor(ops, round);
   const won = ops.filter((op) => op.won);
   const opponents = opponentsOf(operations);
   const names = opponentNames(ops, operations);
@@ -274,6 +306,7 @@ function valuesOf(ops, round, data, compare) {
     su_lado: region.sideLabels[ops[0].side],
     moneda: currency,
     cambio: exchangeRate == null ? null : formatRate(exchangeRate),
+    apuestas: String(ops.length),
     apostado: money(sum(ops, (op) => op.amount)),
     apostado_contrario: ops.every((op) => opponents.has(op.id)) ? money(sum(ops, (op) => opponents.get(op.id).amount)) : null,
     monto: money(won.length > 0 ? win : loss),
@@ -285,44 +318,79 @@ function valuesOf(ops, round, data, compare) {
   };
 }
 
-const KIND_OF = { SINGLE_WIN: 'win', SINGLE_LOSS: 'loss', SWITCHED_BOTH: 'both' };
+/** Un renglón por apuesta, en el orden de la pelea, cada uno con sus propios datos. */
+function detailLines(ops, round, texts, compare) {
+  const { operations = [] } = round;
+  const region = REGIONS[round.region] ?? REGIONS.CUBA;
+  const opponents = opponentsOf(operations);
+  const rows = ops.map((op) => {
+    const { money } = moneyFor([op], round);
+    const rival = opponents.get(op.id);
+    const contrario = rival?.name ?? NO_OPPONENT;
+    return fill(op.won ? texts.lineWin : texts.lineLoss, {
+      NOMBRE: upper(op.name),
+      nombre: op.name,
+      CONTRARIO: upper(contrario),
+      contrario,
+      su_lado: region.sideLabels[op.side],
+      apostado: money(op.amount),
+      apostado_contrario: rival ? money(rival.amount) : null,
+      monto: money(op.won ? op.net : op.amount),
+      cobra: op.won ? money(op.payout) : null,
+    });
+  });
+  return compare ? rows.sort() : rows; // para comparar, el orden no cuenta
+}
+
 const singleType = (op) =>
   op.whatsappType === 'SINGLE_WIN' || op.whatsappType === 'SINGLE_LOSS' ? op.whatsappType : op.won ? 'SINGLE_WIN' : 'SINGLE_LOSS';
+const switched = (op) => op.whatsappType === 'SWITCHED_BOTH';
+
+/** De quién es una jugada: el apostador de la agenda con su teléfono; a mano, el teléfono y el nombre. */
+export const personKey = (op) => JSON.stringify([op.bettorId ?? null, phoneKey(op), op.bettorId ? null : nameKey(op.name) || op.name]);
+
+/** Quién comparte mensaje. En las peleas de antes, a mano solo se junta lo del que se vira. */
+const groupKey = (op, perPerson) => {
+  if (op.bettorId || perPerson) return personKey(op);
+  return switched(op) ? `virado ${phoneKey(op)}` : `jugada ${op.id}`;
+};
 
 /**
  * Los mensajes de una ronda normalizada, en el orden de sus primeras jugadas:
- * [{ type, phone, phoneE164, names, ops, text }]. `templates` = { win, loss, both } de la pelea (sin ellos, los
- * originales de su región). `balances` = Map(bettorId → { currency, fights }): `currency` es la moneda del mensaje
- * y `fights`, sus peleas de la semana con esta (`current`): { number, date, createdMs, amount, currency,
- * contrarios }. `compare`: sin acumulados, con los contrarios en orden fijo y sin recortar.
+ * [{ type, phone, phoneE164, names, ops, text }]. `templates` = los textos de la pelea (sin ellos, los originales de
+ * su región). `balances` = Map(bettorId → { currency, fights }): `currency` es la moneda del mensaje y `fights`, sus
+ * peleas de la semana con esta (`current`): { number, date, createdMs, amount, currency, contrarios }. `compare`: sin
+ * acumulados, con los contrarios y renglones en orden fijo y sin recortar.
  */
 export function buildMessages(settlement, { correction = false, balances, templates, compare = false } = {}) {
   const round = settlement ?? {};
   const texts = templates ?? DEFAULT_TEMPLATES[round.region] ?? DEFAULT_TEMPLATES.CUBA;
+  const perPerson = isPerPerson(texts);
   const header = correction ? `${CORRECTION_HEADER}\n` : '';
   const max = compare ? Infinity : MESSAGE_MAX - header.length;
-  const switched = (op) => op.whatsappType === 'SWITCHED_BOTH';
 
-  // Quien está en la agenda recibe uno por pelea; de lo cargado a mano solo se junta lo del que se vira
   const groups = new Map();
   for (const op of round.operations ?? []) {
     if (op.sendable === false) continue; // sin WhatsApp: no recibe mensaje
-    const key = op.bettorId ? `agenda ${op.bettorId} ${phoneKey(op)}` : switched(op) ? `virado ${phoneKey(op)}` : `jugada ${op.id}`;
+    const key = groupKey(op, perPerson);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(op);
   }
 
   return [...groups.values()].map((ops) => {
-    const both = ops[0].bettorId ? new Set(ops.map((op) => op.side)).size > 1 : switched(ops[0]);
+    const both = ops[0].bettorId || perPerson ? new Set(ops.map((op) => op.side)).size > 1 : switched(ops[0]);
     const type = both ? 'SWITCHED_BOTH' : singleType(ops[0]);
+    const many = perPerson && ops.length > 1;
+    const kind = many ? 'many' : !perPerson && both ? 'both' : ops[0].won ? 'win' : 'loss';
     const data = accumulated(ops[0].bettorId ? balances?.get(ops[0].bettorId) : null);
+    const detail = many ? detailLines(ops, round, texts, compare) : null;
     return {
       type,
       phone: ops[0].phone,
       phoneE164: ops[0].phoneE164 ?? null,
       names: [...new Set(ops.map((op) => op.name).filter(Boolean))],
       ops,
-      text: header + render(texts[KIND_OF[type]], valuesOf(ops, round, data, compare), compare ? null : data.today, max),
+      text: header + render(texts[kind], valuesOf(ops, round, data, compare), compare ? null : data.today, detail, max),
     };
   });
 }
@@ -335,34 +403,46 @@ export const describeMessages = (messages) =>
 
 const SAMPLE_DATE = '2027-01-01'; // un viernes
 const SAMPLE_MONDAY = '2026-12-28';
-/** OSNEL contra RAIDKEL en la pelea 25: gana, pierde, o juega a los dos lados. Gana el lado Azul. */
-const SAMPLE_BETS = { win: [['AZUL', 20]], loss: [['BLANCO', 20]], both: [['AZUL', 20], ['BLANCO', 10]] };
+/** OSNEL en la pelea 25, con el lado Azul ganador: gana, pierde, o tiene tres apuestas. [lado, monto, contrario] */
+const SAMPLE_BETS = {
+  win: [['AZUL', 20, 'Raidkel']],
+  loss: [['BLANCO', 20, 'Raidkel']],
+  many: [['BLANCO', 18, 'Raidkel'], ['AZUL', 20, 'Mario'], ['AZUL', 10, 'Koki']],
+};
 
-/** Los mismos datos de ejemplo que el servidor, por el mismo código que arma los mensajes reales. */
-function sampleCaption(region, kind, template) {
-  const operations = SAMPLE_BETS[kind].flatMap(([side, amount], index) => {
+/** Los datos de ejemplo, por el mismo código que arma los mensajes reales. */
+function sampleCaption(region, kind, templates) {
+  const operations = SAMPLE_BETS[kind].flatMap(([side, amount, rival], index) => {
     const won = side === 'AZUL';
     const net = won ? round2(amount * 0.95) : 0;
     const op = { side, amount, won, net, payout: won ? amount + net : 0, pair: index + 1 };
     return [
       { ...op, id: `o${index}`, bettorId: 'osnel', name: 'Osnel', phone: '1' },
-      { ...op, id: `r${index}`, name: 'Raidkel', side: won ? 'BLANCO' : 'AZUL', sendable: false },
+      { ...op, id: `r${index}`, name: rival, side: won ? 'BLANCO' : 'AZUL', sendable: false },
     ];
   });
-  const net = sum(operations.filter((op) => op.bettorId), (op) => (op.won ? op.net : -op.amount));
-  const fight = (date, number, amount, current = false) => ({ date, number, createdMs: number, amount, currency: 'USD', contrarios: ['Raidkel'], current });
+  const own = operations.filter((op) => op.bettorId);
+  const net = sum(own, (op) => (op.won ? op.net : -op.amount));
+  const fight = (date, number, amount, contrarios = ['Raidkel'], current = false) => ({ date, number, createdMs: number, amount, currency: 'USD', contrarios, current });
   // Antes de esta, el lunes una ganada y hoy una ganada y una perdida
-  const fights = [fight(SAMPLE_MONDAY, 7, 20), fight(SAMPLE_DATE, 23, 19), fight(SAMPLE_DATE, 24, -19), fight(SAMPLE_DATE, 25, net, true)];
+  const fights = [
+    fight(SAMPLE_MONDAY, 7, 20),
+    fight(SAMPLE_DATE, 23, 19),
+    fight(SAMPLE_DATE, 24, -19),
+    fight(SAMPLE_DATE, 25, net, SAMPLE_BETS[kind].map((bet) => bet[2]), true),
+  ];
   const round = { region, currency: 'USD', exchangeRate: 400, winner: 'AZUL', fightNumber: 25, fightDate: SAMPLE_DATE, operations };
   const balances = new Map([['osnel', { currency: 'USD', fights }]]);
-  return buildMessages(round, { balances, templates: { [kind]: template } })[0].text;
+  return buildMessages(round, { balances, templates })[0].text;
 }
 
-/** Cómo se verían los tres textos con los datos de ejemplo: { captions, errors }, uno por texto. */
+/** Cómo se verían los tres mensajes con los datos de ejemplo (`captions`) y el error de cada uno de los cinco textos. */
 export function previewTemplates(region, texts) {
   const errors = Object.fromEntries(KINDS.map((kind) => [kind, templateError(kind, texts?.[kind])]));
+  const draft = { ...DEFAULT_TEMPLATES[region], ...Object.fromEntries(KINDS.filter((kind) => !errors[kind]).map((kind) => [kind, normalizeTemplate(texts[kind])])) };
+  const needed = { win: ['win'], loss: ['loss'], many: ['many', ...LINES] };
   const captions = Object.fromEntries(
-    KINDS.map((kind) => [kind, errors[kind] ? null : sampleCaption(region, kind, normalizeTemplate(texts[kind]))]),
+    CAPTIONS.map((kind) => [kind, needed[kind].some((part) => errors[part]) ? null : sampleCaption(region, kind, draft)]),
   );
   return { captions, errors };
 }

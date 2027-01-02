@@ -59,7 +59,7 @@ function UnknownBettor({ row, disabled, onPick, onAdd }) {
  * agenda, que pone el teléfono; en una fila `manual` se escriben el nombre y el teléfono.
  * En una ronda en CUP, debajo de un monto en dólares aparece la conversión (≈ 25,010.00 CUP) como simple
  * ayuda visual: la cifra oficial la calcula el backend.
- * Si el mismo teléfono apuesta a los dos lados, la fila lleva la etiqueta "Se vira (Ambos bandos)".
+ * Si la misma persona apuesta a los dos lados, la fila lleva la etiqueta "Se vira (Ambos bandos)".
  * Quitarla saca a su pareja entera. Sin contrario lo dice (`errors.pair`) y, con `onAddOpponent`, se le agrega.
  */
 export default function BettorRow({ index, row, bettors, region, cup, virado, exempt, errors, showErrors, canRemove, disabled, autoFocus, onChange, onRemove, onAddOpponent, onPick, onAdd }) {

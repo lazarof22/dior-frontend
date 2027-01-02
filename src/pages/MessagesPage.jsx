@@ -1,200 +1,208 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useBlocker } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useBlocker, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
+import Dialog from '@mui/material/Dialog';
+import IconButton from '@mui/material/IconButton';
 import Skeleton from '@mui/material/Skeleton';
 import Stack from '@mui/material/Stack';
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
-import TextField from '@mui/material/TextField';
-import ToggleButton from '@mui/material/ToggleButton';
-import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
-import { alpha } from '@mui/material/styles';
-import RestoreRounded from '@mui/icons-material/RestoreRounded';
+import useMediaQuery from '@mui/material/useMediaQuery';
+import { alpha, useTheme } from '@mui/material/styles';
+import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded';
 import SaveRounded from '@mui/icons-material/SaveRounded';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import GlassCard from '@/components/common/GlassCard';
-import { TOUCH } from '@/components/rounds/phoneStyles';
-import { ChatBackdrop, ChatBubble } from '@/components/rounds/WhatsAppPreview';
+import MessageCard from '@/components/messages/MessageCard';
+import MessageEditor from '@/components/messages/MessageEditor';
+import SampleBubble from '@/components/messages/SampleBubble';
+import { MESSAGES } from '@/components/messages/messageKinds';
 import { getErrorMessage, getErrorStatus } from '@/api/axiosClient';
-import { getMessageTemplates, previewMessageTemplates, saveMessageTemplates, TEMPLATE_KINDS } from '@/api/messageTemplates.api';
-import useDebounced from '@/hooks/useDebounced';
+import { getMessageTemplates, saveMessageTemplates } from '@/api/messageTemplates.api';
 import usePhone from '@/hooks/usePhone';
+import useTemplatePreview from '@/hooks/useTemplatePreview';
+import useVisibleViewport from '@/hooks/useVisibleViewport';
 import { colors } from '@/theme/palette';
 import { REGIONS } from '@/utils/regions';
+import { inWords } from '@/utils/templateTokens';
 
-const PREVIEW_DELAY = 300;
+/** El parámetro de la dirección que dice qué mensaje se edita: así «atrás» vuelve a la entrada. */
+const PARAM = 'texto';
 const REGION_TABS = [REGIONS.CUBA, REGIONS.RD];
-const KIND_LABELS = { win: 'Cuando gana', loss: 'Cuando pierde', both: 'Cuando apostó a los dos lados' };
+/** Parte de lo visible que puede ocupar la burbuja fija del teléfono; con poco alto (teclado abierto), menos. */
+const BUBBLE_SHARE = 0.38;
+const SHORT_BUBBLE_SHARE = 0.3;
+const SHORT_HEIGHT = 500;
 
-/** El motivo de un rechazo al guardar: el servidor lo escribe para el operador y nombra los campos tal cual. */
+const messageOf = (search, fallback) => {
+  const id = new URLSearchParams(search).get(PARAM);
+  return MESSAGES.some((message) => message.id === id) ? id : fallback;
+};
+const pick = (texts, parts) => Object.fromEntries(parts.map((part) => [part.key, texts[part.key]]));
+const differ = (a, b) => Object.keys(a).some((name) => a[name] !== b[name]);
+
+/** El motivo de un rechazo al guardar: el servidor lo escribe para el operador. */
 const saveProblem = (error) =>
   (getErrorStatus(error) === 400 && error.response.data?.error?.message) || getErrorMessage(error, 'No se pudieron guardar los textos. Inténtalo de nuevo.');
 
-/** La vista previa de los textos, pedida al servidor al dejar de escribir; las respuestas viejas se ignoran. */
-function usePreview(region, texts) {
-  const wanted = useDebounced(texts ? JSON.stringify([region, texts]) : null, PREVIEW_DELAY);
-  const [state, setState] = useState({ region: null, captions: {}, errors: {}, failed: false });
-  const [attempt, setAttempt] = useState(0);
-  const latest = useRef(0);
-
-  useEffect(() => {
-    if (!wanted) return;
-    const [code, draft] = JSON.parse(wanted);
-    const request = (latest.current += 1);
-    previewMessageTemplates(code, draft)
-      .then((result) => request === latest.current && setState({ region: code, ...result, failed: false }))
-      .catch(() => request === latest.current && setState({ region: code, captions: {}, errors: {}, failed: true }));
-  }, [wanted, attempt]);
-
-  const retry = useCallback(() => setAttempt((n) => n + 1), []);
-  const own = state.region === region;
-  return { captions: own ? state.captions : {}, errors: own ? state.errors : {}, failed: own && state.failed, retry };
+function RetryAlert({ severity = 'warning', onRetry, children }) {
+  return (
+    <Alert
+      severity={severity}
+      variant="outlined"
+      action={
+        <Button color="inherit" onClick={onRetry} sx={{ minHeight: 44 }}>
+          Reintentar
+        </Button>
+      }
+    >
+      {children}
+    </Alert>
+  );
 }
 
-function Preview({ kind, preview }) {
-  const caption = preview.captions[kind];
+/** La burbuja del mensaje que se edita, con lo que hay escrito. */
+function EditedBubble({ message, preview, sx }) {
+  const wrong = message.parts.find((part) => preview.errors[part.key]);
+  const which = message.parts.length > 1 && wrong ? `«${wrong.title}»` : 'lo marcado';
   return (
-    <Box component="section" aria-label="Vista previa de WhatsApp" sx={{ minWidth: 0 }}>
-      <Typography variant="subtitle2" component="h2" sx={{ mb: 1, color: 'text.secondary' }}>
-        Así se verá en WhatsApp (con datos de ejemplo)
-      </Typography>
-      <ChatBackdrop>
-        {preview.failed ? (
-          <Alert
-            severity="warning"
-            variant="outlined"
-            action={
-              <Button color="inherit" onClick={preview.retry} sx={TOUCH}>
-                Reintentar
-              </Button>
-            }
-          >
-            No se pudo actualizar la vista previa.
-          </Alert>
-        ) : caption ? (
-          <ChatBubble text={caption} textTestId="message-preview" />
-        ) : (
-          <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-            {preview.errors[kind] ? 'Corrige el texto para ver cómo queda.' : 'Preparando la vista previa…'}
-          </Typography>
-        )}
-      </ChatBackdrop>
+    <Box component="section" aria-label="Así se verá" sx={{ minWidth: 0, position: 'sticky', top: 0 }}>
+      {preview.failed ? (
+        <RetryAlert onRetry={preview.retry}>No se pudo actualizar el ejemplo.</RetryAlert>
+      ) : (
+        <SampleBubble caption={preview.captions[message.id]} fallback={wrong ? `Corrige ${which} para ver cómo queda.` : undefined} sx={sx} />
+      )}
     </Box>
   );
 }
 
-/** Los botones de los campos, por grupo; en el teléfono, un grupo a la vez. `onInsert(campo)`. */
-function FieldButtons({ fields, phone, disabled, onInsert }) {
-  const groups = useMemo(() => [...new Set(fields.map((item) => item.group))], [fields]);
-  const [chosen, setChosen] = useState(null);
-  const group = groups.includes(chosen) ? chosen : groups[0];
-  const shown = phone ? [group] : groups;
-
+/** Lo que se hizo o falta hacer y «Guardar», el único botón de color. */
+function SaveBar({ dirty, saved, saving, error, onSave }) {
   return (
-    <Box sx={{ minWidth: 0 }}>
-      <Typography variant="body2" sx={{ mb: 0.75, color: 'text.secondary' }}>
-        Toca un campo para ponerlo donde está el cursor.
-      </Typography>
-      {phone && (
-        <ToggleButtonGroup
-          exclusive
-          fullWidth
-          size="small"
-          value={group}
-          onChange={(_, next) => next && setChosen(next)}
-          aria-label="Grupo de campos"
-          // Letra y aire justos: con 360 px de ancho «Acumulados» tiene que entrar sin tocar los bordes
-          sx={{ mb: 1, '& .MuiToggleButton-root': { ...TOUCH, minWidth: 0, px: 0.25, lineHeight: 1.2, fontSize: '0.6875rem', letterSpacing: 0 } }}
-        >
-          {groups.map((name) => (
-            <ToggleButton key={name} value={name}>
-              {name}
-            </ToggleButton>
-          ))}
-        </ToggleButtonGroup>
+    <>
+      {error && (
+        <Alert severity="error" sx={{ mb: 1, maxHeight: 120, overflowY: 'auto' }}>
+          {error}
+        </Alert>
       )}
-      <Stack spacing={1.25}>
-        {shown.map((name) => (
-          <Box key={name} role="group" aria-label={name}>
-            {!phone && (
-              <Typography variant="overline" sx={{ display: 'block', color: 'text.secondary' }}>
-                {name}
-              </Typography>
-            )}
-            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
-              {fields
-                .filter((item) => item.group === name)
-                .map(({ key: id, label, example }) => (
-                  <Button
-                    key={id}
-                    variant="outlined"
-                    color="inherit"
-                    disabled={disabled}
-                    aria-label={`Insertar ${label}`}
-                    title={example}
-                    // Sin quitarle el foco al texto: en el teléfono no se cierra ni se abre el teclado
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => onInsert(id)}
-                    sx={{
-                      ...TOUCH,
-                      flex: '1 1 140px',
-                      maxWidth: { sm: 220 },
-                      minWidth: 0,
-                      flexDirection: 'column',
-                      alignItems: 'flex-start',
-                      justifyContent: 'center',
-                      textAlign: 'left',
-                      borderRadius: '12px',
-                      px: 1.25,
-                      py: 0.5,
-                      lineHeight: 1.25,
-                      borderColor: alpha(colors.mint, 0.35),
-                    }}
-                  >
-                    <Box component="span" sx={{ fontSize: '0.8125rem', overflowWrap: 'anywhere' }}>
-                      {label}
-                    </Box>
-                    <Typography component="span" noWrap sx={{ width: '100%', fontSize: 11.5, color: 'text.secondary' }}>
-                      {example}
-                    </Typography>
-                  </Button>
-                ))}
-            </Box>
-          </Box>
-        ))}
-      </Stack>
-    </Box>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+        <Typography variant="body2" role="status" sx={{ flex: 1, minWidth: 0, lineHeight: 1.3, color: saved ? colors.mintText : dirty ? 'warning.main' : 'text.secondary' }}>
+          {saved ? 'Cambios guardados. Se usan en las peleas nuevas.' : dirty ? 'Tienes cambios sin guardar.' : ''}
+        </Typography>
+        <Button
+          variant="contained"
+          size="large"
+          startIcon={<SaveRounded />}
+          loading={saving}
+          loadingPosition="start"
+          disabled={!dirty}
+          onClick={onSave}
+          sx={{ minHeight: 48, minWidth: 140, flexShrink: 0 }}
+        >
+          Guardar
+        </Button>
+      </Box>
+    </>
   );
 }
 
 /**
- * Pantalla «Mensajes» (/mensajes): los textos de WhatsApp de cada región, con los campos que da el servidor y la
- * vista previa al momento. Nada se guarda hasta tocar «Guardar»; salir con cambios pregunta antes.
+ * El editor a pantalla completa (teléfono y pantallas medianas): volver y título arriba, la burbuja siempre a la
+ * vista, el texto en el medio y «Guardar» abajo. Ocupa lo que se ve de verdad, también con el teclado abierto.
+ */
+function FullScreenEditor({ message, regionLabel, preview, onClose, footer, children }) {
+  const viewport = useVisibleViewport();
+  const short = Boolean(viewport) && viewport.height < SHORT_HEIGHT;
+  const share = short ? SHORT_BUBBLE_SHARE : BUBBLE_SHARE;
+  const height = viewport?.height;
+
+  // Al abrirse el teclado la pantalla se achica: el texto que se escribe no debe quedar fuera
+  useEffect(() => {
+    if (document.activeElement?.tagName === 'TEXTAREA') document.activeElement.scrollIntoView?.({ block: 'nearest' });
+  }, [height]);
+  return (
+    <Dialog
+      open
+      fullScreen
+      onClose={onClose}
+      aria-labelledby="message-title message-region"
+      slotProps={{
+        paper: {
+          style: viewport ? { position: 'fixed', top: viewport.top, left: 0, height: viewport.height } : { height: '100dvh' },
+          sx: { display: 'flex', flexDirection: 'column', overflow: 'hidden', backgroundImage: 'none', backgroundColor: '#0B151B' },
+        },
+      }}
+    >
+      <Box sx={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 0.5, px: 1, py: short ? 0.25 : 0.75 }}>
+        <IconButton aria-label="Volver" onClick={onClose} sx={{ width: 44, height: 44 }}>
+          <ArrowBackRounded />
+        </IconButton>
+        <Box sx={{ minWidth: 0, ...(short && { display: 'flex', alignItems: 'baseline', gap: 1 }) }}>
+          <Typography id="message-title" component="h2" sx={{ fontSize: '1.1875rem', fontWeight: 700, lineHeight: 1.2 }}>
+            {message.title}
+          </Typography>
+          <Typography id="message-region" variant="body2" noWrap sx={{ color: 'text.secondary' }}>
+            {regionLabel}
+          </Typography>
+        </Box>
+      </Box>
+      <Box
+        data-testid="pinned-bubble"
+        style={{ maxHeight: viewport ? Math.round(viewport.height * share) : `${share * 100}dvh` }}
+        sx={{ flexShrink: 0, overflowY: 'auto', width: '100%', maxWidth: 720, alignSelf: 'center', px: 1.5, pb: 1 }}
+      >
+        <EditedBubble message={message} preview={preview} />
+      </Box>
+      <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', borderTop: `1px solid ${alpha('#FFFFFF', 0.12)}` }}>
+        <Box sx={{ maxWidth: 720, mx: 'auto', px: 1.5, py: 1.5 }}>{children}</Box>
+      </Box>
+      <Box
+        sx={{
+          flexShrink: 0,
+          px: 1.5,
+          pt: short ? 0.75 : 1.25,
+          pb: short ? 0.75 : 'max(12px, env(safe-area-inset-bottom))',
+          backgroundColor: '#0E1A20',
+          borderTop: `1px solid ${alpha(colors.mint, 0.22)}`,
+        }}
+      >
+        <Box sx={{ maxWidth: 720, mx: 'auto' }}>{footer}</Box>
+      </Box>
+    </Dialog>
+  );
+}
+
+/**
+ * Pantalla «Mensajes» (/mensajes): primero los tres mensajes de cada región tal como llegan; «Cambiar» abre uno
+ * (en el teléfono a pantalla completa; en computadora, al lado). Nada se guarda hasta tocar «Guardar» y salir con
+ * cambios pregunta antes.
  */
 export default function MessagesPage() {
+  const theme = useTheme();
   const phone = usePhone();
-  const [data, setData] = useState(null); // { templates, defaults, fields, maxLength }
+  const wide = useMediaQuery(theme.breakpoints.up('lg'), { noSsr: true }) && !phone;
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [, setSearchParams] = useSearchParams();
+
+  const [data, setData] = useState(null); // { templates, defaults, fields, maxLength, lineMaxLength }
   const [loadError, setLoadError] = useState(null);
-  const [drafts, setDrafts] = useState(null); // lo que está escrito, por región
   const [region, setRegion] = useState(REGIONS.CUBA.code);
-  const [kind, setKind] = useState('win');
+  const [draft, setDraft] = useState(null); // { id: 'región:mensaje', parts } de lo que se está escribiendo
+  const [undo, setUndo] = useState(null); // lo que había antes de «Volver al original»
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState(null);
   const [nextRegion, setNextRegion] = useState(null); // pestaña pedida con cambios sin guardar
-  const inputRef = useRef(null);
-  const caretKnown = useRef(false); // el operador ya puso el cursor en este texto
-  const pendingCaret = useRef(null);
+  const panelRef = useRef(null);
 
   const load = useCallback(async () => {
     setLoadError(null);
     try {
-      const next = await getMessageTemplates();
-      setData(next);
-      setDrafts(next.templates);
+      setData(await getMessageTemplates());
     } catch (error) {
       setLoadError(getErrorMessage(error, 'No se pudieron cargar los textos.'));
     }
@@ -203,11 +211,30 @@ export default function MessagesPage() {
     load();
   }, [load]);
 
-  const texts = drafts?.[region];
-  const dirty = Boolean(data) && TEMPLATE_KINDS.some((item) => texts[item] !== data.templates[region][item]);
-  const preview = usePreview(region, texts);
+  const fallback = wide ? MESSAGES[0].id : null; // en computadora siempre hay uno al lado
+  const openId = messageOf(location.search, fallback);
+  const message = data ? MESSAGES.find((item) => item.id === openId) : null;
+  const editing = `${region}:${openId}`;
+  const stored = data?.templates[region];
+  const original = message ? pick(stored, message.parts) : null;
+  const parts = message ? (draft?.id === editing ? draft.parts : original) : null;
+  const dirty = Boolean(message) && differ(parts, original);
 
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname);
+  const samples = useTemplatePreview(region, stored ?? null); // las tarjetas: lo guardado
+  const preview = useTemplatePreview(region, message ? { ...stored, ...parts } : null); // el editor: lo escrito
+
+  // Otro mensaje u otra región: nada de lo anterior se arrastra
+  useEffect(() => {
+    setUndo(null);
+    setSaved(false);
+    setSaveError(null);
+    panelRef.current?.scrollTo?.({ top: 0 });
+  }, [editing]);
+
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      dirty && (currentLocation.pathname !== nextLocation.pathname || messageOf(currentLocation.search, fallback) !== messageOf(nextLocation.search, fallback)),
+  );
   useEffect(() => {
     if (!dirty) return undefined;
     const warn = (event) => event.preventDefault();
@@ -215,52 +242,37 @@ export default function MessagesPage() {
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
 
-  // El cursor queda detrás de lo insertado
-  useLayoutEffect(() => {
-    const at = pendingCaret.current;
-    if (at == null || !inputRef.current) return;
-    pendingCaret.current = null;
-    inputRef.current.setSelectionRange(at, at);
-    if (!phone) inputRef.current.focus();
-  });
-
-  const write = (text) => {
-    setDrafts((current) => ({ ...current, [region]: { ...current[region], [kind]: text } }));
+  const write = (next) => {
+    setDraft({ id: editing, parts: next });
     setSaved(false);
     setSaveError(null);
   };
-  const insert = (name) => {
-    const text = texts[kind];
-    const input = inputRef.current;
-    const start = caretKnown.current ? input.selectionStart : text.length;
-    const end = caretKnown.current ? input.selectionEnd : text.length;
-    const token = `{${name}}`;
-    pendingCaret.current = start + token.length;
-    caretKnown.current = true;
-    write(text.slice(0, start) + token + text.slice(end));
+  const change = (name, text) => {
+    write({ ...parts, [name]: text });
+    setUndo(null);
   };
-  const chooseKind = (next) => {
-    if (!next || next === kind) return;
-    caretKnown.current = false;
-    setKind(next);
+  const originals = message ? pick(data.defaults[region], message.parts) : null;
+  const revert = () => {
+    setUndo(parts);
+    write(originals);
+  };
+  const undoRevert = () => {
+    write(undo);
+    setUndo(null);
   };
 
-  const showRegion = (code) => {
-    caretKnown.current = false;
-    setRegion(code);
-    setSaved(false);
-    setSaveError(null);
+  const openMessage = (id) => {
+    if (id !== openId) setSearchParams({ [PARAM]: id }, { replace: wide, state: { fromOverview: true } });
   };
-  const handleRegion = (_, code) => (dirty ? setNextRegion(code) : showRegion(code));
+  const close = () => (location.state?.fromOverview ? navigate(-1) : setSearchParams({}, { replace: true }));
 
+  const handleRegion = (_, code) => (dirty ? setNextRegion(code) : setRegion(code));
   const leaving = blocker.state === 'blocked';
   const discard = () => {
-    if (leaving) {
-      blocker.proceed();
-      return;
-    }
-    setDrafts(data.templates);
-    showRegion(nextRegion);
+    setDraft(null);
+    setUndo(null);
+    if (leaving) blocker.proceed();
+    else setRegion(nextRegion);
     setNextRegion(null);
   };
   const keep = () => {
@@ -268,148 +280,117 @@ export default function MessagesPage() {
     setNextRegion(null);
   };
 
+  /** Manda los cinco textos de la región: los de este mensaje como están escritos y los demás como se guardaron. */
   const save = async () => {
     setSaving(true);
     setSaveError(null);
     try {
-      const next = await saveMessageTemplates(region, texts);
+      const next = await saveMessageTemplates(region, { ...stored, ...parts });
       setData((current) => ({ ...current, templates: { ...current.templates, [region]: next } }));
-      setDrafts((current) => ({ ...current, [region]: next }));
+      setDraft(null);
+      setUndo(null);
       setSaved(true);
     } catch (error) {
-      setSaveError(saveProblem(error));
-      preview.retry(); // deja cada error junto a su texto
+      setSaveError(inWords(saveProblem(error), data.fields));
+      preview.retry(); // deja cada error junto a su parte
     } finally {
       setSaving(false);
     }
   };
 
-  const touch = phone ? TOUCH : undefined;
-  const error = preview.errors[kind];
+  const cards = data && (
+    <Stack spacing={1.5} sx={{ minWidth: 0 }}>
+      <Tabs value={region} onChange={handleRegion} variant="fullWidth" aria-label="Región">
+        {REGION_TABS.map((item) => (
+          <Tab key={item.code} value={item.code} label={item.label} disabled={saving} sx={{ minWidth: 0, minHeight: 48, px: 0.5, lineHeight: 1.2 }} />
+        ))}
+      </Tabs>
+      {samples.failed && <RetryAlert onRetry={samples.retry}>No se pudieron cargar los ejemplos.</RetryAlert>}
+      {MESSAGES.map((item) => (
+        <MessageCard
+          key={item.id}
+          message={item}
+          caption={samples.captions[item.id]}
+          failed={samples.failed}
+          selected={wide ? item.id === openId : undefined}
+          disabled={saving}
+          onEdit={() => openMessage(item.id)}
+        />
+      ))}
+    </Stack>
+  );
+  const editor = message && (
+    <MessageEditor
+      key={editing}
+      message={message}
+      texts={parts}
+      fields={data.fields}
+      errors={preview.errors}
+      maxLength={data.maxLength}
+      lineMaxLength={data.lineMaxLength}
+      wide={wide}
+      saving={saving}
+      canRevert={differ(parts, originals)}
+      canUndo={Boolean(undo)}
+      onChange={change}
+      onRevert={revert}
+      onUndo={undoRevert}
+    />
+  );
+  const saveBar = <SaveBar dirty={dirty} saved={saved} saving={saving} error={saveError} onSave={save} />;
 
   return (
-    <Stack spacing={phone ? 2 : 3} sx={{ minWidth: 0, maxWidth: 1200 }}>
+    <Stack spacing={2} sx={{ minWidth: 0, maxWidth: wide ? 1200 : 720 }}>
       <Box component="header">
         <Typography variant="h4" component="h1">
           Mensajes
         </Typography>
         <Typography variant="body2" sx={{ mt: 0.5, color: 'text.secondary' }}>
-          Lo que llega por WhatsApp después de cada pelea. Cada región tiene sus textos; los cambios valen para las peleas nuevas.
+          Así llegan por WhatsApp después de cada pelea. Los cambios valen para las peleas nuevas.
         </Typography>
       </Box>
 
       {loadError && (
-        <Alert
-          severity="error"
-          action={
-            <Button color="inherit" onClick={load} sx={TOUCH}>
-              Reintentar
-            </Button>
-          }
-        >
+        <RetryAlert severity="error" onRetry={load}>
           {loadError}
-        </Alert>
+        </RetryAlert>
       )}
       {!data && !loadError && <Skeleton variant="rounded" height={360} sx={{ borderRadius: '24px' }} />}
 
-      {data && (
-        <GlassCard elevation={0} component="section" aria-label="Textos de los mensajes" sx={{ p: { xs: 1.5, sm: 3 }, overflow: 'visible' }}>
-          <Tabs value={region} onChange={handleRegion} variant="fullWidth" aria-label="Región" sx={{ mb: 2 }}>
-            {REGION_TABS.map((item) => (
-              <Tab key={item.code} value={item.code} label={item.label} disabled={saving} sx={{ minWidth: 0, px: 0.5 }} />
-            ))}
-          </Tabs>
-
-          <ToggleButtonGroup
-            exclusive
-            fullWidth
-            value={kind}
-            onChange={(_, next) => chooseKind(next)}
-            aria-label="Texto que quieres editar"
-            sx={{ mb: 2, '& .MuiToggleButton-root': { ...TOUCH, minWidth: 0, px: 0.75, lineHeight: 1.2, fontSize: { xs: '0.75rem', sm: '0.875rem' } } }}
-          >
-            {TEMPLATE_KINDS.map((item) => (
-              <ToggleButton key={item} value={item} aria-label={preview.errors[item] ? `${KIND_LABELS[item]} (con error)` : KIND_LABELS[item]}>
-                {preview.errors[item] ? '⚠ ' : ''}
-                {KIND_LABELS[item]}
-              </ToggleButton>
-            ))}
-          </ToggleButtonGroup>
-
-          <Box sx={{ display: 'grid', gap: 2.5, alignItems: 'start', gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'minmax(0, 1.4fr) minmax(0, 1fr)' } }}>
-            <Stack spacing={2} sx={{ minWidth: 0 }}>
-              <Box>
-                <TextField
-                  key={`${region}-${kind}`}
-                  label={KIND_LABELS[kind]}
-                  multiline
-                  fullWidth
-                  minRows={4}
-                  value={texts[kind]}
-                  inputRef={inputRef}
-                  onFocus={() => {
-                    caretKnown.current = true;
-                  }}
-                  onChange={(event) => write(event.target.value)}
-                  error={Boolean(error)}
-                  helperText={error ?? `${texts[kind].length}/${data.maxLength} caracteres`}
-                  slotProps={{ htmlInput: { readOnly: saving } }}
-                />
-                <Button
-                  startIcon={<RestoreRounded />}
-                  color="inherit"
-                  disabled={saving || texts[kind] === data.defaults[region][kind]}
-                  onClick={() => {
-                    caretKnown.current = false;
-                    write(data.defaults[region][kind]);
-                  }}
-                  sx={{ mt: 0.5, ...touch }}
-                >
-                  Volver al original
-                </Button>
+      {data && !wide && cards}
+      {data && wide && (
+        <Box sx={{ display: 'grid', gap: 3, alignItems: 'start', gridTemplateColumns: 'minmax(0, 340px) minmax(0, 1fr)' }}>
+          {cards}
+          {message && (
+            // Entero a la vista mientras se recorre la lista: dentro se desplaza el texto y «Guardar» queda abajo
+            <GlassCard
+              elevation={0}
+              component="section"
+              aria-label={`Cambiar: ${message.title}, ${REGIONS[region].label}`}
+              sx={{ position: 'sticky', top: 24, maxHeight: 'calc(100vh - 48px)', display: 'flex', flexDirection: 'column', p: 3 }}
+            >
+              <Typography variant="h5" component="h2">
+                {message.title}
+              </Typography>
+              <Typography variant="body2" sx={{ mb: 2, color: 'text.secondary' }}>
+                {REGIONS[region].label}
+              </Typography>
+              <Box ref={panelRef} sx={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', overflowX: 'hidden', mx: -0.5, px: 0.5 }}>
+                <Box sx={{ display: 'grid', gap: 2.5, alignItems: 'start', gridTemplateColumns: 'minmax(0, 1.1fr) minmax(0, 1fr)' }}>
+                  <Box sx={{ minWidth: 0, py: 0.25 }}>{editor}</Box>
+                  <EditedBubble message={message} preview={preview} sx={{ maxHeight: 'calc(100vh - 300px)', overflowY: 'auto' }} />
+                </Box>
               </Box>
-              <FieldButtons fields={data.fields.filter((item) => item.kinds.includes(kind))} phone={phone} disabled={saving} onInsert={insert} />
-            </Stack>
+              <Box sx={{ mt: 2, pt: 2, borderTop: `1px solid ${alpha(colors.mint, 0.22)}` }}>{saveBar}</Box>
+            </GlassCard>
+          )}
+        </Box>
+      )}
 
-            <Box sx={{ minWidth: 0, position: { lg: 'sticky' }, top: { lg: 24 } }}>
-              <Preview kind={kind} preview={preview} />
-            </Box>
-          </Box>
-
-          {/* Fijo abajo: guardar queda a mano aunque se esté mirando los campos */}
-          <Box
-            sx={{
-              position: 'sticky',
-              bottom: 0,
-              zIndex: 2,
-              mt: 2.5,
-              mx: { xs: -1.5, sm: -3 },
-              mb: { xs: -1.5, sm: -3 },
-              px: { xs: 1.5, sm: 3 },
-              py: 1.5,
-              display: 'flex',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              justifyContent: 'flex-end',
-              gap: 1.5,
-              backgroundColor: '#0E1A20',
-              borderTop: `1px solid ${alpha(colors.mint, 0.22)}`,
-              borderRadius: '0 0 28px 28px',
-            }}
-          >
-            {saveError && (
-              <Alert severity="error" sx={{ width: '100%' }}>
-                {saveError}
-              </Alert>
-            )}
-            <Typography variant="body2" role="status" sx={{ mr: 'auto', minWidth: 0, color: saved ? colors.mintText : dirty ? 'warning.main' : 'text.secondary' }}>
-              {saved ? 'Cambios guardados. Se usan en las peleas nuevas.' : dirty ? 'Tienes cambios sin guardar.' : ''}
-            </Typography>
-            <Button variant="contained" startIcon={<SaveRounded />} loading={saving} loadingPosition="start" disabled={!dirty} onClick={save} sx={touch}>
-              Guardar
-            </Button>
-          </Box>
-        </GlassCard>
+      {!wide && message && (
+        <FullScreenEditor message={message} regionLabel={REGIONS[region].label} preview={preview} onClose={close} footer={saveBar}>
+          {editor}
+        </FullScreenEditor>
       )}
 
       <ConfirmDialog
@@ -420,7 +401,7 @@ export default function MessagesPage() {
         onConfirm={discard}
         onCancel={keep}
       >
-        Si sales ahora, se pierde lo que cambiaste en los textos de {REGIONS[region].label}.
+        Si sales ahora, se pierde lo que cambiaste en este mensaje de {REGIONS[region].label}.
       </ConfirmDialog>
     </Stack>
   );

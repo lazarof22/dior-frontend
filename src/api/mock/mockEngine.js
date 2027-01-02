@@ -1,6 +1,7 @@
 import { BANK_RATE, CURRENCIES, DEFAULT_CURRENCY, EXCHANGE_RATE, MAX_ENTRIES } from '@/config/app';
 import { normalizeRound } from '@/api/normalizers';
-import { buildMessages, LEGACY_TEMPLATES, phoneKey } from './mockMessages';
+import { buildMessages, isPerPerson, LEGACY_TEMPLATES, personKey, phoneKey } from './mockMessages';
+import { nameKey } from '@/utils/bettorName';
 
 /**
  * Lógica de negocio del backend simulado (modo demo), sin tocar el almacenamiento ni axios:
@@ -158,12 +159,18 @@ function convertCents(typedCents, rate) {
 
 /**
  * Lo que depende de los teléfonos de una ronda: a qué número va cada jugada y quién apostó a los dos colores
- * ("se vira"), por teléfono resuelto o, si no resuelve, por sus dígitos.
- * → [{ phoneE164, sendable, switched }] en el orden de `entries` ({ phone, selectedColor }).
+ * ("se vira"). Una persona es su apostador y su teléfono resuelto (o, si no resuelve, sus dígitos); `byName`, además
+ * su nombre: dos que comparten teléfono no se juntan. Las peleas de antes van sin él.
+ * → [{ phoneE164, sendable, switched }] en el orden de `entries` ({ bettorId, bettorName, phone, selectedColor }).
  */
-export function resolvePhones(region, entries) {
+export function resolvePhones(region, entries, { byName = true } = {}) {
   const resolved = entries.map((entry) => ({ entry, ...resolvePhone(region, entry.phone) }));
-  const identityOf = ({ entry, phoneE164 }) => digitsOf(phoneE164) || digitsOf(entry.phone);
+  const identityOf = ({ entry, phoneE164 }) =>
+    JSON.stringify([
+      entry.bettorId ?? null,
+      digitsOf(phoneE164) || digitsOf(entry.phone),
+      byName && !entry.bettorId ? nameKey(entry.bettorName) || entry.bettorName : '',
+    ]);
   const sidesByPhone = new Map();
   resolved.forEach((item) => {
     const key = identityOf(item);
@@ -184,8 +191,8 @@ export const messageType = (switched, won) => (switched ? 'SWITCHED_BOTH' : won 
  * Así el banco nunca pierde: `netMargin` = `bankProfit` y no hay `solvencyWarning`.
  * Todo en centavos enteros. Devuelve la forma del backend (lo que responde `calculate`).
  */
-export function settle({ region, currency, exchangeRate, winnerColor, entries }) {
-  const phones = resolvePhones(region, entries);
+export function settle({ region, currency, exchangeRate, winnerColor, entries, byName }) {
+  const phones = resolvePhones(region, entries, { byName });
   const typed = entries.map((entry) => Math.round(entry.amountBet * 100));
   const real = entries.map((entry, i) => (currency === 'CUP' && entry.amountCurrency !== 'CUP' ? convertCents(typed[i], exchangeRate) : typed[i]));
   // Lo que apostó cada lado de cada pareja: el contrario es el del otro lado
@@ -251,30 +258,20 @@ export function settle({ region, currency, exchangeRate, winnerColor, entries })
 /** Los textos que la pelea guardó; las de antes conservan los de entonces. */
 export const templatesOf = (round) => round.templates ?? LEGACY_TEMPLATES;
 
-/**
- * Mensajes que se mandarían para una ronda (sin acumulados: que cambien no es motivo para reenviar), agrupados por
- * teléfono: Map(teléfono → { phone, names, texts[], combined, ops[] }).
- */
-export function messagesByPhone(round) {
-  const settlement = normalizeRound(round);
-  const map = new Map();
-  buildMessages(settlement, { templates: templatesOf(round), compare: true }).forEach((message) => {
-    const key = phoneKey(message.ops[0]);
-    if (!map.has(key)) {
-      map.set(key, { key, phone: message.phoneE164 ?? message.phone, names: [], texts: [], combined: false, ops: [] });
-    }
-    const group = map.get(key);
-    group.names.push(...message.names);
-    group.texts.push(message.text);
-    group.combined = group.combined || message.type === 'SWITCHED_BOTH';
-    group.ops.push(...message.ops);
-  });
-  map.forEach((group) => {
-    group.names = [...new Set(group.names)];
-    group.texts.sort();
-  });
-  return map;
-}
+const groupBy = (items, keyOf) => items.reduce((groups, item) => groups.set(keyOf(item), [...(groups.get(keyOf(item)) ?? []), item]), new Map());
+const phoneOf = (op) => op.phoneE164 ?? op.phone;
+
+/** Lo que dice cada mensaje sin acumulados ni listas, que cambien no es motivo para reenviar. */
+const comparable = (round, templates) => buildMessages(normalizeRound(round), { templates, compare: true });
+
+/** Qué jugadas van juntas en los mensajes de cada teléfono. */
+const partitionByPhone = (messages) =>
+  new Map(
+    [...groupBy(messages, (message) => phoneKey(message.ops[0]))].map(([phone, own]) => [
+      phone,
+      JSON.stringify(own.map((message) => message.ops.map((op) => op.id).sort()).sort()),
+    ]),
+  );
 
 /** Motivos por los que cambia el mensaje de un teléfono entre la ronda guardada y la editada. */
 function resendReasons(before, after, previous, next) {
@@ -301,30 +298,73 @@ function resendReasons(before, after, previous, next) {
   return reasons.length ? reasons : ['text_changed'];
 }
 
+/** Las mismas apuestas una a una: de quién, a qué teléfono y de qué lado. */
+const bets = (ops) => JSON.stringify(ops.map((op) => JSON.stringify([op.bettorId, op.name, phoneOf(op), op.side])).sort());
+const bothSides = (ops) => new Set(ops.map((op) => op.side)).size > 1;
+
 /**
- * A quién se reenvía WhatsApp si la ronda guardada (`before`) pasa a `after` (ambas en la forma del backend):
- * { resend: [{ phone, reasons }], unchanged, removed: [{ phone, bettorNames }] }.
- * Solo se reenvía a los teléfonos cuyo mensaje cambia; quien sale de la ronda no recibe nada. Corregir solo el
- * número de la pelea no reenvía.
+ * A quién se le vuelve a escribir si la ronda guardada (`before`) pasa a `after` (ambas en la forma del backend),
+ * como el backend: se decide por persona (en las peleas de antes, por teléfono) comparando lo que le pasó dicho con
+ * los textos con que queda la ronda. El informe va por teléfono:
+ * { resend: [{ phone, reasons }], unchanged, removed: [{ phone, bettorNames }] }, más `keyOf` y `resendKeys` para
+ * saber qué mensajes salen. Corregir solo el número de la pelea no reenvía.
  */
 export function diffMessages(before, after) {
-  const previous = messagesByPhone(before);
-  const next = messagesByPhone({ ...after, fightNumber: before.fightNumber });
-  const resend = [];
-  const removed = [];
-  let unchanged = 0;
+  const templates = templatesOf(after);
+  const older = !isPerPerson(templatesOf(before));
+  const keyOf = older || !isPerPerson(templates) ? phoneKey : personKey;
 
-  next.forEach((group, key) => {
-    const old = previous.get(key);
-    if (!old) resend.push({ phone: group.phone, reasons: ['new_participant'] });
-    else if (old.texts.join('\n') === group.texts.join('\n')) unchanged += 1;
-    else resend.push({ phone: group.phone, reasons: resendReasons(before, after, old, group) });
-  });
-  previous.forEach((group, key) => {
-    if (!next.has(key)) removed.push({ phone: group.phone, bettorNames: group.names });
+  const oldRound = { ...before };
+  const newRound = { ...after, fightNumber: before.fightNumber };
+  const oldMessages = comparable(oldRound, templates);
+  const textsOf = (messages) =>
+    new Map([...groupBy(messages, (message) => keyOf(message.ops[0]))].map(([key, own]) => [key, JSON.stringify(own.map((message) => message.text).sort())]));
+  const oldTexts = textsOf(oldMessages);
+  const newTexts = textsOf(comparable(newRound, templates));
+  const oldGroups = groupBy(normalizeRound(oldRound).operations, keyOf);
+  const newGroups = groupBy(normalizeRound(newRound).operations, keyOf);
+
+  // Si una pelea de antes cambia además de textos y con eso cambia qué va junto, se vuelve a escribir
+  const regrouped = new Set();
+  if (older && isPerPerson(templates)) {
+    const was = partitionByPhone(comparable(oldRound, templatesOf(before)));
+    partitionByPhone(oldMessages).forEach((partition, phone) => was.get(phone) !== partition && regrouped.add(phone));
+  }
+
+  const resend = new Map();
+  const resendKeys = new Set();
+  const changed = new Set();
+  const write = (key, phone, reasons) => {
+    changed.add(phone);
+    if (!newTexts.has(key)) return; // sin WhatsApp: no hay a quién
+    resendKeys.add(key);
+    resend.set(phone, new Set([...(resend.get(phone) ?? []), ...reasons]));
+  };
+
+  newGroups.forEach((ops, key) => {
+    const phone = phoneOf(ops[0]);
+    const old = oldGroups.get(key);
+    if (!old) write(key, phone, ['new_participant']);
+    else if (oldTexts.get(key) !== newTexts.get(key)) {
+      write(key, phone, resendReasons(before, after, { ops: old, combined: bothSides(old) }, { ops, combined: bothSides(ops) }));
+    } else if (bets(old) !== bets(ops) || regrouped.has(phoneKey(ops[0]))) write(key, phone, ['entries_changed']);
   });
 
-  return { resend, unchanged, removed };
+  const removed = new Map();
+  oldGroups.forEach((ops, key) => {
+    if (newGroups.has(key)) return;
+    const phone = phoneOf(ops[0]);
+    removed.set(phone, new Set([...(removed.get(phone) ?? []), ...ops.map((op) => op.name)]));
+  });
+
+  const phones = new Set(normalizeRound(newRound).operations.map(phoneOf));
+  return {
+    resend: [...resend].map(([phone, reasons]) => ({ phone, reasons: [...reasons] })),
+    unchanged: [...phones].filter((phone) => !changed.has(phone)).length,
+    removed: [...removed].map(([phone, names]) => ({ phone, bettorNames: [...names] })),
+    keyOf,
+    resendKeys,
+  };
 }
 
 /** Cuántos mensajes de WhatsApp genera una ronda (uno por persona; sin agenda, uno por apuesta). */

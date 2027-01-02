@@ -2,7 +2,7 @@ import heroUrl from '@/assets/event-hero.jpg';
 import { MOCK_CREDENTIALS as CREDENTIALS, STORAGE_KEYS } from '@/config/app';
 import { round2 } from '@/utils/format';
 import { resolvePhone, settle } from './mockEngine';
-import { DEFAULT_TEMPLATES } from './mockMessages';
+import { DEFAULT_TEMPLATES, KINDS } from './mockMessages';
 
 /**
  * Base de datos del backend simulado (solo se usa con VITE_USE_MOCK=true).
@@ -271,7 +271,13 @@ export function saveBettors(bettors) {
 }
 
 /* Textos de los mensajes de cada región: sin guardar nada, los originales */
-export const getTemplates = () => ({ ...DEFAULT_TEMPLATES, ...readDb().templates });
+export function getTemplates() {
+  const stored = readDb().templates;
+  // Lo guardado antes de las varias apuestas conserva sus textos y gana los originales de los que no tenía
+  return Object.fromEntries(
+    Object.entries(DEFAULT_TEMPLATES).map(([region, originals]) => [region, Object.fromEntries(KINDS.map((kind) => [kind, stored?.[region]?.[kind] ?? originals[kind]]))]),
+  );
+}
 export function saveTemplates(region, texts) {
   const db = readDb();
   writeDb({ ...db, templates: { ...db.templates, [region]: texts } });

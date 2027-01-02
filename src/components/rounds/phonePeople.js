@@ -1,3 +1,4 @@
+import { nameKey } from '@/utils/bettorName';
 import { round2, samePhone } from '@/utils/format';
 import { opponentsOf } from '@/utils/pairs';
 
@@ -20,7 +21,8 @@ export default function personRows(messages, operations) {
   };
 
   const told = messages.map((message) => {
-    const named = (op) => message.names.includes(op.name);
+    const names = new Set(message.names.map(nameKey));
+    const named = (op) => names.has(nameKey(op.name));
     let own = take((op) => named(op) && samePhone(op.phone, message.phone));
     if (own.length === 0) own = take(named);
     return { id: message.key, name: message.names.join(', ') || message.phone, against: against(own), net: netOf(own), virado: own.some((op) => op.virado), exempt: own.some((op) => op.commissionExempt), message };

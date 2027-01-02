@@ -23,6 +23,7 @@ import { BETTORS_PATH } from '@/config/app';
 import { colors } from '@/theme/palette';
 import { describeWhatsappError } from '@/utils/whatsappErrors';
 import { MESSAGE_TYPE_LABEL } from '@/utils/whatsappMessages';
+import { nameKey } from '@/utils/bettorName';
 import { formatMoney, formatSigned, plural } from '@/utils/format';
 import { opponentsOf } from '@/utils/pairs';
 
@@ -53,10 +54,11 @@ export function whatsappState(entry) {
 }
 
 /**
- * Cuántos mensajes hay detrás de unas jugadas: las de un apostador de la agenda comparten el suyo y, sin agenda, las
- * de un teléfono que se viró también.
+ * Cuántos mensajes hay detrás de unas jugadas: uno por persona (la de la agenda; a mano, mismo teléfono y mismo
+ * nombre). Una pelea anterior a la agenda (`byName` falso) salió como entonces: a mano, solo junta al que se vira.
  */
-const countMessages = (operations) => new Set(operations.map((op) => op.bettorId ?? (op.virado ? phoneDigits(op) : `jugada-${op.id}`))).size;
+const countMessages = (operations, byName) =>
+  new Set(operations.map((op) => op.bettorId ?? (byName ? `${phoneDigits(op)} ${nameKey(op.name)}` : op.virado ? phoneDigits(op) : `jugada-${op.id}`))).size;
 const phoneDigits = (op) => String(op.phoneE164 ?? op.phone).replace(/\D/g, '');
 
 /** "4 enviados · 1 pendiente · 1 falló · 1 sin WhatsApp" */
@@ -97,7 +99,8 @@ export default function RoundEntries({ round, region, onResend, onFixPhone }) {
   const photo = useExpiredPhoto();
   const canResend = Boolean(onResend) && !round.voided;
   const canFix = Boolean(onFixPhone) && !round.voided;
-  const failed = useMemo(() => countMessages(operations.filter((op) => whatsappState(op).key === 'FAILED')), [operations]);
+  const byName = Boolean(round.fightDate);
+  const failed = useMemo(() => countMessages(operations.filter((op) => whatsappState(op).key === 'FAILED'), byName), [operations, byName]);
   const invalidPhones = useMemo(() => operations.filter((op) => op.whatsappError === 'invalid_phone').length, [operations]);
   const resend = async (...args) => {
     setResending(true);

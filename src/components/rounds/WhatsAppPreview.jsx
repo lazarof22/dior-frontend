@@ -137,7 +137,7 @@ export default function WhatsAppPreview({ messages, settlement }) {
           <Typography variant="caption" role="status" data-testid="whatsapp-count" sx={{ color: 'text.secondary' }}>
             {messages.length === 0
               ? 'No se enviará ningún mensaje.'
-              : `Se enviarán ${messages.length} ${messages.length === 1 ? 'mensaje' : 'mensajes'} · uno por persona, con el total de sus apuestas.`}
+              : `Se enviarán ${messages.length} ${messages.length === 1 ? 'mensaje' : 'mensajes'} · uno por persona, con todas sus apuestas.`}
           </Typography>
         </Box>
       </Stack>
