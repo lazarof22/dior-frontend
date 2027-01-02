@@ -13,6 +13,7 @@ import PersonAddAlt1Rounded from '@mui/icons-material/PersonAddAlt1Rounded';
 import PersonRounded from '@mui/icons-material/PersonRounded';
 import SwapHorizRounded from '@mui/icons-material/SwapHorizRounded';
 import BettorField from '@/components/bettors/BettorField';
+import ExemptMark from '@/components/common/ExemptMark';
 import InlineSelect from '@/components/common/InlineSelect';
 import PhoneField from '@/components/common/PhoneField';
 import SideSelector from '@/components/common/SideSelector';
@@ -61,7 +62,7 @@ function UnknownBettor({ row, disabled, onPick, onAdd }) {
  * Si el mismo teléfono apuesta a los dos lados, la fila lleva la etiqueta "Se vira (Ambos bandos)".
  * Quitarla saca a su pareja entera. Sin contrario lo dice (`errors.pair`) y, con `onAddOpponent`, se le agrega.
  */
-export default function BettorRow({ index, row, bettors, region, cup, virado, errors, showErrors, canRemove, disabled, autoFocus, onChange, onRemove, onAddOpponent, onPick, onAdd }) {
+export default function BettorRow({ index, row, bettors, region, cup, virado, exempt, errors, showErrors, canRemove, disabled, autoFocus, onChange, onRemove, onAddOpponent, onPick, onAdd }) {
   // Un monto con algo que no es un número se señala en el momento: antes se descartaba y «20/16» quedaba en 2016
   const err = (key) => (showErrors || (key === 'amount' && hasStrayText(row.amount)) ? errors[key] : undefined);
   const conversion = cup != null ? `${row.currency === 'CUP' ? '=' : '≈'} ${formatMoney(cup, 'CUP')}` : undefined;
@@ -134,7 +135,18 @@ export default function BettorRow({ index, row, bettors, region, cup, virado, er
           onChange={onChange}
           onAdd={onAdd}
           error={unknown || Boolean(err('name'))}
-          helperText={row.bettor ? row.bettor.phone : unknown ? errors.name : err('name')}
+          helperText={
+            row.bettor ? (
+              <>
+                {row.bettor.phone}
+                {exempt && <ExemptMark sx={{ ml: 1 }} />}
+              </>
+            ) : unknown ? (
+              errors.name
+            ) : (
+              err('name')
+            )
+          }
         />
       )}
 

@@ -11,11 +11,12 @@ import SwapHorizRounded from '@mui/icons-material/SwapHorizRounded';
 import TrendingDownRounded from '@mui/icons-material/TrendingDownRounded';
 import TrendingUpRounded from '@mui/icons-material/TrendingUpRounded';
 import WhatsApp from '@mui/icons-material/WhatsApp';
+import ExemptMark from '@/components/common/ExemptMark';
 import { SideDot } from '@/components/common/SideSelector';
 import { BANK_RATE } from '@/config/app';
 import { colors } from '@/theme/palette';
 import { formatMoney, formatRate, formatSigned, initials } from '@/utils/format';
-import { opponentsOf, PAIR_RULE } from '@/utils/pairs';
+import { hasExemptWinner, opponentsOf, pairRule } from '@/utils/pairs';
 
 export const pct = (rate) => `${Math.round(rate * 100)}%`;
 
@@ -92,7 +93,8 @@ export default function SettlementView({ settlement, region, title, subtitle, he
         }}
       >
         <StatTile label="Total apostado" value={money(totalBet)} sx={{ gridColumn: { xs: '1 / -1', sm: 'auto' } }} />
-        <StatTile label={`Ganancias netas (${pct(1 - BANK_RATE)})`} value={money(totalNet)} color={colors.mintText} />
+        {/* Con alguien que cobra el 100 %, el total ya no es el 95 % */}
+        <StatTile label={hasExemptWinner(operations) ? 'Ganancias netas' : `Ganancias netas (${pct(1 - BANK_RATE)})`} value={money(totalNet)} color={colors.mintText} />
         <StatTile label="Pérdidas" value={money(totalLost)} color={colors.redSoft} />
       </Box>
 
@@ -106,7 +108,7 @@ export default function SettlementView({ settlement, region, title, subtitle, he
 
       {opponents.size > 0 && (
         <Typography variant="body2" sx={{ mb: 1.5, color: 'text.secondary' }}>
-          {PAIR_RULE}
+          {pairRule(operations)}
         </Typography>
       )}
 
@@ -148,6 +150,7 @@ export default function SettlementView({ settlement, region, title, subtitle, he
                 <Typography noWrap sx={{ fontWeight: 700 }}>
                   {op.name}
                 </Typography>
+                {op.commissionExempt && <ExemptMark />}
                 {op.virado && (
                   <Chip
                     size="small"

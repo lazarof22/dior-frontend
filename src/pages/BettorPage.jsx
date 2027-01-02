@@ -12,6 +12,7 @@ import { alpha } from '@mui/material/styles';
 import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded';
 import EditRounded from '@mui/icons-material/EditRounded';
 import KeyboardArrowDownRounded from '@mui/icons-material/KeyboardArrowDownRounded';
+import ExemptMark from '@/components/common/ExemptMark';
 import GlassCard from '@/components/common/GlassCard';
 import { SideDot } from '@/components/common/SideSelector';
 import { getErrorMessage } from '@/api/axiosClient';
@@ -201,6 +202,7 @@ export default function BettorPage({ id }) {
                 <Typography variant="h4" component="h1" sx={{ overflowWrap: 'anywhere' }}>
                   {data.bettor.name}
                 </Typography>
+                {data.bettor.commissionExempt && <ExemptMark />}
                 {!data.bettor.active && <Chip size="small" variant="outlined" label="Desactivado" />}
               </Stack>
               <Typography sx={{ color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>{data.bettor.phone}</Typography>

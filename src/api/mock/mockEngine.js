@@ -1,6 +1,6 @@
 import { BANK_RATE, CURRENCIES, DEFAULT_CURRENCY, EXCHANGE_RATE, MAX_ENTRIES } from '@/config/app';
 import { normalizeRound } from '@/api/normalizers';
-import { buildMessages, phoneKey } from './mockMessages';
+import { buildMessages, LEGACY_TEMPLATES, phoneKey } from './mockMessages';
 
 /**
  * Lógica de negocio del backend simulado (modo demo), sin tocar el almacenamiento ni axios:
@@ -109,6 +109,7 @@ export function validateRoundBody(body) {
       amountCurrency: amountCurrencyOf(entry),
       messageCurrency: messageCurrencyOf(entry),
       pair: entry.pair,
+      commissionExempt: entry.commissionExempt === true, // ya resuelto contra la agenda (ver `withExemptions`)
     })),
   };
 }
@@ -177,6 +178,7 @@ export const messageType = (switched, won) => (switched ? 'SWITCHED_BOTH' : won 
  * Liquida una ronda (cuerpo ya validado) con la regla del banco:
  *   monto real = lo escrito · en una ronda en CUP, lo escrito en USD se convierte: round(escrito × cambio) al centavo
  *   ganador:  ganancia neta = 95 % del monto real de su contrario, redondeado una vez   ·   el resto va al banco
+ *             (con «sin 5 %», solo para quien está en la agenda: el 100 % y nada al banco)
  *             cobra su monto real + la ganancia neta
  *   perdedor: pierde su monto real
  * Así el banco nunca pierde: `netMargin` = `bankProfit` y no hay `solvencyWarning`.
@@ -198,7 +200,9 @@ export function settle({ region, currency, exchangeRate, winnerColor, entries })
     const cents = real[i];
     const won = entry.selectedColor === winnerColor;
     const lostByOpponent = won ? staked.get(`${entry.pair} ${SIDES.find((side) => side !== winnerColor)}`) : 0;
-    const net = Math.floor((lostByOpponent * (100 - BANK_PERCENT) + 50) / 100); // 95 % redondeado al centavo (half up)
+    const exempt = Boolean(entry.bettorId) && entry.commissionExempt === true;
+    // 95 % redondeado al centavo (half up); sin el 5 %, todo
+    const net = exempt ? lostByOpponent : Math.floor((lostByOpponent * (100 - BANK_PERCENT) + 50) / 100);
     const bankCut = lostByOpponent - net; // el banco se queda con el resto, como en el backend
     const payout = won ? cents + net : 0;
     totalMoved += cents;
@@ -217,6 +221,7 @@ export function settle({ region, currency, exchangeRate, winnerColor, entries })
       messageCurrency: entry.messageCurrency ?? null,
       amountBet: cents / 100,
       pair: entry.pair,
+      commissionExempt: exempt,
       status: won ? 'WON' : 'LOST',
       netProfit: net / 100,
       bankCut: bankCut / 100,
@@ -243,14 +248,17 @@ export function settle({ region, currency, exchangeRate, winnerColor, entries })
 
 /* ───────────────────────── Mensajes de WhatsApp ───────────────────────── */
 
+/** Los textos que la pelea guardó; las de antes conservan los de entonces. */
+export const templatesOf = (round) => round.templates ?? LEGACY_TEMPLATES;
+
 /**
- * Mensajes que se mandarían para una ronda (sin saldos: que cambien no es motivo para reenviar), agrupados por
+ * Mensajes que se mandarían para una ronda (sin acumulados: que cambien no es motivo para reenviar), agrupados por
  * teléfono: Map(teléfono → { phone, names, texts[], combined, ops[] }).
  */
 export function messagesByPhone(round) {
   const settlement = normalizeRound(round);
   const map = new Map();
-  buildMessages(settlement).forEach((message) => {
+  buildMessages(settlement, { templates: templatesOf(round), compare: true }).forEach((message) => {
     const key = phoneKey(message.ops[0]);
     if (!map.has(key)) {
       map.set(key, { key, phone: message.phoneE164 ?? message.phone, names: [], texts: [], combined: false, ops: [] });
@@ -320,4 +328,4 @@ export function diffMessages(before, after) {
 }
 
 /** Cuántos mensajes de WhatsApp genera una ronda (uno por persona; sin agenda, uno por apuesta). */
-export const countMessages = (round) => buildMessages(normalizeRound(round)).length;
+export const countMessages = (round) => buildMessages(normalizeRound(round), { templates: templatesOf(round) }).length;

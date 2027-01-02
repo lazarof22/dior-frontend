@@ -49,7 +49,8 @@ export const isBlank = (row) => !row.name.trim() && !row.amount.trim();
 export const draftRow = (row) => ({ ...row, id: ++rowSeq });
 export function withCurrentBettor(row, bettors) {
   const current = row.bettor && bettors?.find((bettor) => bettor.id === row.bettor.id);
-  return !current || (current.name === row.bettor.name && current.phone === row.bettor.phone) ? row : { ...row, name: current.name, bettor: current };
+  const same = current && ['name', 'phone', 'commissionExempt'].every((key) => current[key] === row.bettor[key]);
+  return !current || same ? row : { ...row, name: current.name, bettor: current };
 }
 /** Las filas de cada pareja, en el orden en que aparecen: Map(pareja → filas). */
 function byPair(rows) {

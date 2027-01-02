@@ -29,6 +29,40 @@ function WhatsAppText({ text }) {
   ));
 }
 
+/** La burbuja de un mensaje enviado, con el texto tal cual. `textTestId` marca solo el texto. */
+export function ChatBubble({ text, textTestId, ...props }) {
+  return (
+    <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+      <Box
+        sx={{
+          maxWidth: { xs: '100%', sm: 420 },
+          minWidth: 0,
+          px: 1.5,
+          py: 1,
+          borderRadius: '12px 12px 2px 12px',
+          backgroundColor: '#005C4B',
+          color: '#E9EDEF',
+          fontSize: 14,
+          lineHeight: 1.45,
+          overflowWrap: 'anywhere',
+          boxShadow: '0 1px 1px rgba(0,0,0,0.25)',
+        }}
+        {...props}
+      >
+        <Box data-testid={textTestId}>
+          <WhatsAppText text={text} />
+        </Box>
+        <Stack direction="row" spacing={0.5} sx={{ justifyContent: 'flex-end', alignItems: 'center', mt: 0.5 }}>
+          <Typography component="span" sx={{ fontSize: 11, color: alpha('#E9EDEF', 0.6) }}>
+            ahora
+          </Typography>
+          <DoneAllRounded sx={{ fontSize: 15, color: '#53BDEB' }} />
+        </Stack>
+      </Box>
+    </Box>
+  );
+}
+
 /**
  * Un mensaje real de WhatsApp (texto exacto) en su burbuja, con el destinatario debajo.
  * Se reutiliza en la vista previa de "Nueva pelea" y en la de "Editar ronda".
@@ -37,31 +71,7 @@ export function WhatsAppBubble({ message }) {
   const recipient = message.names.join(', ');
   return (
     <Box>
-      <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
-        <Box
-          data-testid="whatsapp-bubble"
-          sx={{
-            maxWidth: { xs: '100%', sm: 420 },
-            px: 1.5,
-            py: 1,
-            borderRadius: '12px 12px 2px 12px',
-            backgroundColor: '#005C4B',
-            color: '#E9EDEF',
-            fontSize: 14,
-            lineHeight: 1.45,
-            overflowWrap: 'anywhere',
-            boxShadow: '0 1px 1px rgba(0,0,0,0.25)',
-          }}
-        >
-          <WhatsAppText text={message.text} />
-          <Stack direction="row" spacing={0.5} sx={{ justifyContent: 'flex-end', alignItems: 'center', mt: 0.5 }}>
-            <Typography component="span" sx={{ fontSize: 11, color: alpha('#E9EDEF', 0.6) }}>
-              ahora
-            </Typography>
-            <DoneAllRounded sx={{ fontSize: 15, color: '#53BDEB' }} />
-          </Stack>
-        </Box>
-      </Box>
+      <ChatBubble text={message.text} data-testid="whatsapp-bubble" />
       <Typography variant="caption" sx={{ display: 'block', mt: 0.5, textAlign: 'right', color: 'text.secondary', overflowWrap: 'anywhere' }}>
         Para: {message.phone}
         {recipient ? ` · ${recipient}` : ''} · {MESSAGE_TYPE_LABEL[message.type]}

@@ -1,5 +1,4 @@
 import { useRef, useState } from 'react';
-import { QRCodeSVG } from 'qrcode.react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -16,34 +15,13 @@ import LinkOffRounded from '@mui/icons-material/LinkOffRounded';
 import RefreshRounded from '@mui/icons-material/RefreshRounded';
 import GlassCard from '@/components/common/GlassCard';
 import StatusDot from '@/components/common/StatusDot';
+import LinkDevice from '@/components/whatsapp/LinkDevice';
 import { getErrorMessage } from '@/api/axiosClient';
 import { reconnectWhatsapp, unlinkWhatsapp } from '@/api/whatsapp.api';
 import { useWhatsapp } from '@/context/WhatsappContext';
 import { colors } from '@/theme/palette';
 import { formatDateTime } from '@/utils/format';
 import { connectionStatus } from '@/utils/whatsappStatus';
-
-const LINK_STEPS = [
-  'Abre WhatsApp en el teléfono que enviará los mensajes.',
-  'Entra en Dispositivos vinculados y pulsa Vincular un dispositivo.',
-  'Apunta la cámara a este código. Se renueva solo: no hace falta recargar.',
-];
-
-/** El QR va sobre blanco y con margen: en negativo muchos teléfonos no lo leen. */
-function LinkDevice({ qr }) {
-  return (
-    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={3} sx={{ mt: 3, alignItems: { xs: 'center', sm: 'flex-start' } }}>
-      <Box data-testid="whatsapp-qr" sx={{ p: 2, lineHeight: 0, flexShrink: 0, borderRadius: '20px', backgroundColor: colors.white }}>
-        <QRCodeSVG value={qr} size={232} title="Código QR para vincular WhatsApp" />
-      </Box>
-      <Box component="ol" sx={{ m: 0, pl: 2.5, display: 'grid', gap: 1.25, color: 'text.secondary', fontSize: '0.9375rem' }}>
-        {LINK_STEPS.map((step) => (
-          <li key={step}>{step}</li>
-        ))}
-      </Box>
-    </Stack>
-  );
-}
 
 function OutboxFigure({ id, label, value, color }) {
   return (
@@ -93,7 +71,7 @@ function OutboxCard({ outbox }) {
 }
 
 /**
- * Pantalla "WhatsApp" (/whatsapp): estado del teléfono que envía los mensajes, código QR para vincularlo,
+ * Pantalla "WhatsApp" (/whatsapp): estado del teléfono que envía los mensajes, cómo vincularlo (código o QR),
  * reconectar, desvincular y la cola de salida. Se actualiza sola (ver WhatsappContext).
  */
 export default function WhatsappPage() {
@@ -173,7 +151,7 @@ export default function WhatsappPage() {
                 {connection.connectedSince && ` Conectado desde el ${formatDateTime(connection.connectedSince)}.`}
               </Typography>
 
-              {connection.qr && <LinkDevice qr={connection.qr} />}
+              <LinkDevice connection={connection} refresh={refresh} />
 
               {actionError && (
                 <Alert severity="error" sx={{ mt: 2 }}>
@@ -222,7 +200,7 @@ export default function WhatsappPage() {
         </DialogTitle>
         <DialogContent>
           <Typography>
-            Se cerrará la sesión{connection?.phone ? ` de ${connection.phone}` : ''}. Hasta que escanees un código nuevo no saldrá ningún mensaje: los
+            Se cerrará la sesión{connection?.phone ? ` de ${connection.phone}` : ''}. Hasta que vincules un teléfono de nuevo no saldrá ningún mensaje: los
             pendientes esperan en la cola.
           </Typography>
         </DialogContent>

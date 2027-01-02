@@ -51,6 +51,11 @@ Depurar en Chrome desde VS Code: con `npm run dev` en marcha, pulsa **F5** (conf
   dos con el mismo nombre ni con el mismo teléfono. Cada fila dice cómo va hoy y en la semana. En **Ver historial**, o tocando su nombre en una pelea, se abre su **historial**: la semana en curso (desde el
   lunes) destacada, con hoy y el total, USD y CUP por separado, sus peleas y, plegadas al final, las **semanas anteriores** cuyas peleas ya se borraron
   (una línea por semana; el total ya las incluye).
+  En su ficha, **Gana el 100% (no se le quita el 5%)** lo marca como **Sin 5%**; la marca se ve en la agenda y junto a su nombre al
+  cargar, revisar y calcular. Marcar o desmarcar no cambia las peleas guardadas.
+- **Mensajes** (menú lateral): los textos de WhatsApp de Cuba y de República Dominicana (cuando gana, cuando pierde y cuando
+  apostó a los dos lados), con botones para insertar cada campo donde está el cursor, vista previa al momento y **Volver al
+  original**. Salir con cambios sin guardar pregunta antes. Cada pelea conserva los textos con los que se distribuyó.
 - **Nueva pelea** → **pegar la lista de WhatsApp** (o cargar las filas a mano) → revisar → ganador → **Realizar Cálculos** →
   resultados y **texto exacto de cada mensaje** → **foto de la pelea** (una, o dos que se mandan unidas en una sola imagen) → **Distribuir**.
   Cada persona recibe un solo mensaje por pelea. Si alguien apostó en dólares, pregunta en qué moneda va su mensaje.
@@ -67,8 +72,8 @@ Depurar en Chrome desde VS Code: con `npm run dev` en marcha, pulsa **F5** (conf
   - Si **Distribuir** queda sin respuesta, se puede repetir aunque se cambie la foto o un monto: la pelea no se guarda dos veces.
 - Cada monto se escribe en **USD o en CUP** (selector dentro del campo *Monto*). En CUP se escribe en **miles**, como en la lista del cliente (20 = 20,000 CUP), y debajo se ve el monto real. Un monto en pesos pasa la ronda a CUP; los
   dólares de esa ronda se convierten con el **cambio**, que solo se pide si hay alguno.
-- **WhatsApp** (menú lateral): estado del teléfono que envía, código QR para vincularlo, reconectar, desvincular y cola de
-  mensajes. En el demo la conexión y el QR son simulados.
+- **WhatsApp** (menú lateral): estado del teléfono que envía, vincularlo **con código** (para hacerlo desde el mismo teléfono) o
+  **con QR**, reconectar, desvincular y cola de mensajes. En el demo la conexión, el código y el QR son simulados.
 - En el detalle de una ronda del historial: **reenviar** los mensajes fallidos y **corregir el teléfono** de los que no salieron.
 - La foto de una pelea se guarda **un día**. Después, el historial dice que ya no se guarda y, al reenviar, corregir un teléfono o
   confirmar una corrección, se pide otra vez: subirla, o **Seguir sin foto** y sale solo el texto. Si la subida falla no se envía nada.
@@ -141,6 +146,7 @@ Convenciones:
 - **Lados / ganador**: `AZUL` y `BLANCO` (Cuba los muestra como "Azul Arriba" / "Blanco Abajo").
 - **Regla del 5 %**: las apuestas van de a dos, una en AZUL contra otra en BLANCO. El ganador cobra lo suyo y gana
   el 95 % de lo que apostó su contrario; el 5 % de eso va al banco; el perdedor pierde su monto. El banco nunca pierde.
+  Quien está marcado **Sin 5%** en la agenda gana el 100 % y en esa pareja el banco no cobra nada.
   Con el backend real el cálculo lo hace el servidor. La implementación de referencia del modo demo es `settle()`
   (`src/api/mock/mockEngine.js`), que trabaja en centavos para evitar errores de coma flotante.
 - **Parejas (`pair`)**: `calculate`, `preview`, `distribute`, la edición y su vista previa llevan en cada jugada
@@ -165,13 +171,16 @@ previa de los 3 mensajes de WhatsApp. El Readme **no define el JSON exacto**, as
 | **Nueva pelea** | `POST /api/rounds/parse-list` lee la lista pegada y `POST /api/rounds/preview` calcula y devuelve el texto de cada mensaje. Las jugadas llevan `bettorId`; `preview`, `distribute` y `PUT` aceptan `fightNumber`. |
 | **WhatsApp** | `GET /api/whatsapp/status` y `/outbox`, `POST /api/whatsapp/reconnect` y `/unlink`, `POST /api/rounds/:id/resend` y `PATCH /api/rounds/:id/entries/:entryId/phone`. Los códigos de `whatsappError` se traducen en `src/utils/whatsappErrors.js`. |
 | **Foto vencida** | El backend devuelve `photoUrl: null`. `POST /api/rounds/:id/photo` (`multipart`, campo `photo`) la vuelve a subir sin enviar nada ni cambiar la `revision`; `409 PHOTO_NOT_EXPIRED` = ya hay una y se sigue. El envío se hace solo después. |
+| **Sin 5%** | Los apostadores llevan `commissionExempt` (booleano; se envía al crear y editar) y cada jugada de una respuesta trae el suyo. El panel no lo envía en las jugadas: lo pone el servidor. |
+| **Textos de los mensajes** | `GET /api/message-templates` (`templates`, `defaults`, `fields`, `maxLength`), `PUT /api/message-templates/:region` y `POST /api/message-templates/preview` (`src/api/messageTemplates.api.js`). Los campos, sus nombres y ejemplos salen siempre del servidor. |
+| **Vincular con código** | `POST /api/whatsapp/pairing-code { phone }` y `DELETE` para cancelar; `GET /api/whatsapp/status` trae `pairing: { code, phone, expiresAt }` o `null`. Sin ese campo (servidor anterior) solo se ofrece el QR. |
 | **Banco en CUP y USD** | `GET /api/bank/summary`: se lee `balances: { CUP, USD }`, o `totalBalance: { CUP, USD }`, o campos planos (`totalBalanceCUP`, `totalBalanceUSD`). Si solo llega un `totalBalance` numérico se toma como USD y el CUP queda en 0. |
 | **"Se vira (Ambos bandos)"** | El frontend lo detecta solo: mismo teléfono (se ignoran espacios, guiones y el prefijo de país) en lados opuestos. Si el backend marca la jugada (`virado: true`, `isVirado: true` o `status: "VIRADO"`) también se respeta. |
 | **Mensajes de WhatsApp** | El texto lo arma siempre el backend (`messages` en `preview`, `previews` en `edit/preview`) y el panel lo muestra tal cual. |
 
 **Vista previa de los mensajes** (`WhatsAppPreview.jsx`, dentro de los resultados): pestañas **GANÓ**, **PERDIÓ** y
 **SE VIRA** con el número de destinatarios de cada formato y una burbuja estilo WhatsApp con el texto exacto que arma el
-backend, incluidos el número de pelea y los saldos. Quien se vira recibe **un solo mensaje** con sus jugadas y el resultado neto.
+backend, según los textos de la pantalla **Mensajes**. Quien se vira recibe **un solo mensaje** con sus jugadas.
 
 ---
 
@@ -196,19 +205,21 @@ dior-frontend/
     │   ├── auth.api.js       # operatorLogin
     │   ├── rounds.api.js     # banco, cálculo, distribución, historial, editar, anular, reenviar y corregir teléfono
     │   ├── bettors.api.js    # agenda e historial de cada apostador
-    │   ├── whatsapp.api.js   # estado, cola, reconectar y desvincular
+    │   ├── messageTemplates.api.js # textos de los mensajes y su vista previa
+    │   ├── whatsapp.api.js   # estado, cola, vincular con código, reconectar y desvincular
     │   └── mock/             # backend simulado (solo modo demo)
     ├── context/              # AuthContext · BankContext (refresco cada 30 s) · WhatsappContext · NotificationsContext
     ├── pages/
     │   ├── OperatorLoginPage.jsx
     │   ├── DashboardPage.jsx · EditRoundPage.jsx · BettorsPage.jsx · BettorPage.jsx
-    │   └── WhatsappPage.jsx
+    │   └── MessagesPage.jsx · WhatsappPage.jsx
     ├── components/
     │   ├── layout/           # AppLayout · Sidebar · TopbarDIOR · ProtectedRoute
     │   ├── dashboard/        # BetSummaryCard · TotalAssetCard · AssetDonut
     │   ├── rounds/           # CreateRoundPanel · CreateRoundDialog · RoundForm · PasteListBox · ResultsPreview · WhatsAppPreview · PhotoPair · PhotoDropzone · ExpiredPhotoDialog · MessageCurrency · HistoryTable
     │   ├── bettors/          # BettorDialog · BettorField
-    │   └── common/           # DiorLogo · GlassCard · SideSelector
+    │   ├── whatsapp/         # LinkDevice (código o QR) · PairingCode
+    │   └── common/           # DiorLogo · GlassCard · SideSelector · ExemptMark
     ├── hooks/                # useAgenda · useRegion · useRoundsHistory · useRoundsVolume · useDebounced…
     ├── utils/                # format (dinero y moneda, fechas…) · regions · session · virado ("Se vira") · whatsappMessages (nombres de los tipos de mensaje) · bettorName
     ├── config/               # app.js (constantes y .env)

@@ -326,7 +326,7 @@ describe('S8 · paso 3, Enviar', () => {
 
     await user.click(rows()[0]);
     const dialog = sheet('Mensaje para Koki');
-    expect(dialog.getByTestId('whatsapp-bubble').textContent).toContain('KOKI PELEA 1 GANAS');
+    expect(dialog.getByTestId('whatsapp-bubble').textContent).toContain('KOKI GANAS 15,200 CUP contra MARIO ✅');
     await user.click(dialog.getByRole('button', { name: 'Listo' }));
   });
 

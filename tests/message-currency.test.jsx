@@ -165,12 +165,12 @@ describe('modo demo', () => {
   const texts = (data) => buildMessages(normalizeRound({ ...settle(validateRoundBody(data)), fightNumber: 1, fightDate: '2026-12-25' })).map((m) => m.text);
 
   it('un solo mensaje por persona, con el total de sus apuestas', () => {
-    expect(texts(body([bet(20), rival(20), bet(100, { pair: 2 }), rival(100, { pair: 2 })]))).toEqual(['KOKI PELEA 1 GANAS $114 USD ✅']);
+    expect(texts(body([bet(20), rival(20), bet(100, { pair: 2 }), rival(100, { pair: 2 })]))).toEqual(['KOKI GANAS $114 USD contra RIVAL ✅']);
   });
 
   it('escribe en la moneda elegida, con el cambio de la pelea', () => {
-    expect(texts(body([bet(20, { messageCurrency: 'CUP' }), rival(20)], { exchangeRate: 400 }))).toEqual(['KOKI PELEA 1 GANAS 7,600 CUP ✅']);
-    expect(texts(body([bet(20, { messageCurrency: 'USD' }), rival(20)], { currency: 'CUP', exchangeRate: 400 }))).toEqual(['KOKI PELEA 1 GANAS $19 USD ✅']);
+    expect(texts(body([bet(20, { messageCurrency: 'CUP' }), rival(20)], { exchangeRate: 400 }))).toEqual(['KOKI GANAS 7,600 CUP contra RIVAL ✅']);
+    expect(texts(body([bet(20, { messageCurrency: 'USD' }), rival(20)], { currency: 'CUP', exchangeRate: 400 }))).toEqual(['KOKI GANAS $19 USD contra RIVAL ✅']);
     expect(() => validateRoundBody(body([bet(20), rival(20)], { exchangeRate: 400 }))).toThrow('exchangeRate solo se permite');
     expect(() => validateRoundBody(body([bet(20, { messageCurrency: 'CUP' }), rival(20)]))).toThrow('exchangeRate es obligatorio');
   });

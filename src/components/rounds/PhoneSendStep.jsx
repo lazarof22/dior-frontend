@@ -10,7 +10,7 @@ import { SideDot } from '@/components/common/SideSelector';
 import { BANK_RATE, PHOTO_REQUIRED } from '@/config/app';
 import { colors } from '@/theme/palette';
 import { formatMoney, plural } from '@/utils/format';
-import { opponentsOf, PAIR_RULE } from '@/utils/pairs';
+import { opponentsOf, pairRule } from '@/utils/pairs';
 import { unsendableOperations } from '@/utils/whatsappMessages';
 import BottomSheet, { DoneButton } from './BottomSheet';
 import FightNumberTaken from './FightNumberTaken';
@@ -58,7 +58,7 @@ export function Result({ form, result, headingRef, onDetail }) {
       </Box>
       {opponentsOf(calculation.operations).size > 0 && (
         <Typography variant="body2" sx={{ color: 'text.secondary', mt: 1 }}>
-          {PAIR_RULE}
+          {pairRule(calculation.operations)}
         </Typography>
       )}
       <Button onClick={onDetail} sx={{ ...LINK_BUTTON, px: 0, mt: 0.5 }}>

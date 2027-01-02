@@ -2,6 +2,7 @@ import heroUrl from '@/assets/event-hero.jpg';
 import { MOCK_CREDENTIALS as CREDENTIALS, STORAGE_KEYS } from '@/config/app';
 import { round2 } from '@/utils/format';
 import { resolvePhone, settle } from './mockEngine';
+import { DEFAULT_TEMPLATES } from './mockMessages';
 
 /**
  * Base de datos del backend simulado (solo se usa con VITE_USE_MOCK=true).
@@ -216,7 +217,7 @@ const SEED_IDS = new Set(SEED_TABLE.map((row) => row[0]));
 
 /* ───────────────────────── Persistencia ───────────────────────── */
 
-const emptyDb = () => ({ seq: 1060, created: [], overrides: {}, idem: {}, bettors: SEED_BETTORS });
+const emptyDb = () => ({ seq: 1060, created: [], overrides: {}, idem: {}, bettors: SEED_BETTORS, templates: {} });
 
 const readDb = () => {
   try {
@@ -264,9 +265,16 @@ export function createRound(build) {
 }
 
 /* Agenda de apostadores: se guarda entera */
-export const getBettors = () => readDb().bettors;
+export const getBettors = () => readDb().bettors.map((bettor) => ({ ...bettor, commissionExempt: bettor.commissionExempt === true }));
 export function saveBettors(bettors) {
   writeDb({ ...readDb(), bettors });
+}
+
+/* Textos de los mensajes de cada región: sin guardar nada, los originales */
+export const getTemplates = () => ({ ...DEFAULT_TEMPLATES, ...readDb().templates });
+export function saveTemplates(region, texts) {
+  const db = readDb();
+  writeDb({ ...db, templates: { ...db.templates, [region]: texts } });
 }
 
 /* Idempotency-Key: la misma clave devuelve la ronda ya creada en vez de crear otra */
@@ -349,11 +357,11 @@ export const photoExpired = (round) =>
 
 /** La ronda tal como la responde la API: sin campos internos y con la URL de la foto de ejemplo (null si venció). */
 export function presentRound(round) {
-  const settled = omit(omit(settlePending(round), 'lastEditReason'), 'photoAt');
+  const settled = omit(omit(omit(settlePending(round), 'lastEditReason'), 'photoAt'), 'templates');
   return {
     ...settled,
     photoUrl: photoExpired(round) ? null : (round.photoUrl ?? new URL(heroUrl, window.location.href).href),
-    entries: settled.entries.map((entry) => omit(entry, 'queuedAt')),
+    entries: settled.entries.map((entry) => ({ ...omit(entry, 'queuedAt'), commissionExempt: entry.commissionExempt === true })),
   };
 }
 

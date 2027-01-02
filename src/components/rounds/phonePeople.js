@@ -7,7 +7,7 @@ const netOf = (operations) => round2(operations.reduce((total, op) => total + (o
 /**
  * Una persona por renglón: cada mensaje que se va a mandar, con su resultado, y al final quienes tienen un teléfono
  * que no sirve (sin mensaje).
- * → [{ id, name, against: [contrarios], net, virado, message | null }]
+ * → [{ id, name, against: [contrarios], net, virado, exempt, message | null }]
  */
 export default function personRows(messages, operations) {
   const used = new Set();
@@ -23,7 +23,7 @@ export default function personRows(messages, operations) {
     const named = (op) => message.names.includes(op.name);
     let own = take((op) => named(op) && samePhone(op.phone, message.phone));
     if (own.length === 0) own = take(named);
-    return { id: message.key, name: message.names.join(', ') || message.phone, against: against(own), net: netOf(own), virado: own.some((op) => op.virado), message };
+    return { id: message.key, name: message.names.join(', ') || message.phone, against: against(own), net: netOf(own), virado: own.some((op) => op.virado), exempt: own.some((op) => op.commissionExempt), message };
   });
 
   const unreachable = new Map();
@@ -34,6 +34,6 @@ export default function personRows(messages, operations) {
 
   return [
     ...told,
-    ...[...unreachable].map(([person, own]) => ({ id: String(person), name: own[0].name, against: against(own), net: netOf(own), virado: own.some((op) => op.virado), message: null })),
+    ...[...unreachable].map(([person, own]) => ({ id: String(person), name: own[0].name, against: against(own), net: netOf(own), virado: own.some((op) => op.virado), exempt: own.some((op) => op.commissionExempt), message: null })),
   ];
 }

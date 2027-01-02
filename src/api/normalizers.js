@@ -37,6 +37,7 @@ export function normalizeEntry(entry, index = 0) {
     rawCurrency: toCurrency(entry?.amountCurrency), // moneda en la que se escribió `rawAmount`
     messageCurrency: entry?.messageCurrency ? toCurrency(entry.messageCurrency) : null, // null = la de la ronda
     pair: Number.isInteger(entry?.pair) ? entry.pair : null, // null = guardada antes de las parejas
+    commissionExempt: entry?.commissionExempt === true, // cobra el 100 %: lo pone el servidor desde la agenda
     amount,
     won,
     status: won ? 'WON' : 'LOST',
@@ -132,6 +133,7 @@ export const normalizeBettor = (bettor) => ({
   name: String(bettor?.name ?? ''),
   phone: String(bettor?.phone ?? ''),
   active: bettor?.active !== false,
+  commissionExempt: bettor?.commissionExempt === true,
   balances: bettor?.balances ? normalizeBalances(bettor.balances) : null, // solo viene en la lista de la agenda
 });
 

@@ -23,6 +23,7 @@ export const BANK_POLL_MS = 30_000; // refresco automático del contador en vivo
 // WhatsApp: cada cuánto se consulta la conexión (el QR caduca en segundos, por eso `linking` es corto)
 export const WHATSAPP_PATH = '/whatsapp';
 export const BETTORS_PATH = '/apostadores';
+export const MESSAGES_PATH = '/mensajes';
 export const WHATSAPP_POLL_MS = { background: 30_000, page: 10_000, linking: 3_000 };
 
 /**

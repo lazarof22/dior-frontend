@@ -4,7 +4,7 @@ import { colors } from '@/theme/palette';
 export const CONNECTION_STATUS = {
   connected: { label: 'Conectado', color: colors.green, detail: 'Los mensajes de las rondas salen desde este teléfono.' },
   connecting: { label: 'Conectando', color: colors.amber, detail: 'Esperando a WhatsApp. Suele tardar unos segundos.' },
-  qr: { label: 'Esperando vinculación', color: colors.amber, detail: 'Escanea el código con el teléfono que enviará los mensajes.' },
+  qr: { label: 'Esperando vinculación', color: colors.amber, detail: 'Vincula el teléfono que enviará los mensajes.' },
   disconnected: {
     label: 'Desconectado',
     color: colors.red,

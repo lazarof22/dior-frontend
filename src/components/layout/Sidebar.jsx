@@ -13,6 +13,7 @@ import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
 import AccountBalanceRounded from '@mui/icons-material/AccountBalanceRounded';
 import EmojiEventsRounded from '@mui/icons-material/EmojiEventsRounded';
+import ChatRounded from '@mui/icons-material/ChatRounded';
 import ErrorOutlineRounded from '@mui/icons-material/ErrorOutlineRounded';
 import EventRounded from '@mui/icons-material/EventRounded';
 import HomeRounded from '@mui/icons-material/HomeRounded';
@@ -25,7 +26,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useBank } from '@/context/BankContext';
 import { useWhatsapp } from '@/context/WhatsappContext';
 import useRegion from '@/hooks/useRegion';
-import { BETTORS_PATH, WHATSAPP_PATH } from '@/config/app';
+import { BETTORS_PATH, MESSAGES_PATH, WHATSAPP_PATH } from '@/config/app';
 import { colors } from '@/theme/palette';
 import { initials, scrollToId } from '@/utils/format';
 import { REGION_LIST } from '@/utils/regions';
@@ -214,6 +215,12 @@ export default function Sidebar({ onNavigate, variant = 'permanent' }) {
               }}
             />
           }
+        />
+        <NavItem
+          icon={<ChatRounded />}
+          label="Mensajes"
+          selected={pathname === MESSAGES_PATH}
+          onClick={run(() => navigate(MESSAGES_PATH))}
         />
         <NavItem
           icon={<WhatsApp />}

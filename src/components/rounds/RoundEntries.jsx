@@ -15,6 +15,7 @@ import { alpha } from '@mui/material/styles';
 import EditRounded from '@mui/icons-material/EditRounded';
 import ReplayRounded from '@mui/icons-material/ReplayRounded';
 import SwapHorizRounded from '@mui/icons-material/SwapHorizRounded';
+import ExemptMark from '@/components/common/ExemptMark';
 import { SideDot } from '@/components/common/SideSelector';
 import ExpiredPhotoDialog from './ExpiredPhotoDialog';
 import useExpiredPhoto from './useExpiredPhoto';
@@ -175,6 +176,7 @@ export default function RoundEntries({ round, region, onResend, onFixPhone }) {
                       {op.name}
                     </Typography>
                   )}
+                  {op.commissionExempt && <ExemptMark />}
                 </Stack>
                 <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', minWidth: 0 }}>
                   <Typography variant="caption" noWrap sx={{ color: 'text.secondary' }}>

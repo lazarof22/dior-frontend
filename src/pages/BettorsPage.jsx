@@ -21,6 +21,7 @@ import EditRounded from '@mui/icons-material/EditRounded';
 import PersonOffRounded from '@mui/icons-material/PersonOffRounded';
 import RestoreRounded from '@mui/icons-material/RestoreRounded';
 import SearchRounded from '@mui/icons-material/SearchRounded';
+import ExemptMark from '@/components/common/ExemptMark';
 import GlassCard from '@/components/common/GlassCard';
 import { getErrorMessage } from '@/api/axiosClient';
 import { getBettors, updateBettor } from '@/api/bettors.api';
@@ -92,6 +93,7 @@ function BettorRow({ bettor, busy, onEdit, onToggle }) {
             >
               {bettor.name}
             </Link>
+            {bettor.commissionExempt && <ExemptMark />}
             {!bettor.active && <Chip size="small" variant="outlined" label="Desactivado" sx={{ height: 22, color: 'text.secondary' }} />}
           </Stack>
           <Typography variant="body2" sx={{ color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>

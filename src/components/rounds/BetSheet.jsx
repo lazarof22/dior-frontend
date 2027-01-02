@@ -9,7 +9,7 @@ import { withMates } from './roundRows';
 
 /** Corregir un renglón: cada apuesta con todo lo que permite la fila del formulario. `ids` = filas del renglón. */
 export default function BetSheet({ form, ids, check, onClose }) {
-  const { rows, rowErrors, agenda, region, converted, virados, busy, submitted, addedId, updateRow, canAddOpponent, addOpponent, canRemove, removeRow, pickSuggestion, setAdding } = form;
+  const { rows, rowErrors, agenda, region, converted, virados, exempts, busy, submitted, addedId, updateRow, canAddOpponent, addOpponent, canRemove, removeRow, pickSuggestion, setAdding } = form;
   const own = withMates(rows, ids); // con la que se le agregue como contrario
   const source = own.find((row) => row.source)?.source;
 
@@ -47,6 +47,7 @@ export default function BetSheet({ form, ids, check, onClose }) {
                 region={region}
                 cup={converted[index]}
                 virado={virados[index]}
+                exempt={exempts[index]}
                 errors={rowErrors[row.id]}
                 showErrors={submitted || check || Boolean(row.source)}
                 canRemove={canRemove(row.id)}

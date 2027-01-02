@@ -6,7 +6,9 @@ import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
+import FormControlLabel from '@mui/material/FormControlLabel';
 import Stack from '@mui/material/Stack';
+import Switch from '@mui/material/Switch';
 import TextField from '@mui/material/TextField';
 import PersonAddAlt1Rounded from '@mui/icons-material/PersonAddAlt1Rounded';
 import PhoneField from '@/components/common/PhoneField';
@@ -22,6 +24,7 @@ import { composePhone, defaultCountry, parsePhone, phoneError } from '@/utils/ph
 function BettorForm({ bettor, initialName, regionCode, savingRef, onClose, onSaved }) {
   const [name, setName] = useState(bettor?.name ?? initialName);
   const [phone, setPhone] = useState(() => (bettor ? parsePhone(bettor.phone, regionCode) : { country: defaultCountry(regionCode), number: '' }));
+  const [commissionExempt, setCommissionExempt] = useState(bettor?.commissionExempt === true);
   const [submitted, setSubmitted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -39,7 +42,7 @@ function BettorForm({ bettor, initialName, regionCode, savingRef, onClose, onSav
     setBusy(true);
     savingRef.current = true;
     setError(null);
-    const values = { name: name.trim(), phone: composePhone(phone) };
+    const values = { name: name.trim(), phone: composePhone(phone), commissionExempt };
     try {
       const saved = bettor ? await updateBettor(bettor.id, values) : await createBettor(values);
       savingRef.current = false;
@@ -76,6 +79,11 @@ function BettorForm({ bettor, initialName, regionCode, savingRef, onClose, onSav
             onChange={setPhone}
             error={submitted && Boolean(phoneProblem)}
             helperText={submitted ? phoneProblem : undefined}
+          />
+          <FormControlLabel
+            control={<Switch checked={commissionExempt} disabled={busy} onChange={(e) => setCommissionExempt(e.target.checked)} />}
+            label="Gana el 100% (no se le quita el 5%)"
+            sx={{ mx: 0, ...touch }}
           />
           {error && <Alert severity="error">{error}</Alert>}
         </Stack>

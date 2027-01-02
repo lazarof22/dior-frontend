@@ -1,6 +1,7 @@
 import { getBettors, getRounds, havanaDate, saveBettors } from './mockDb';
 import { ApiError, resolvePhone, validationError } from './mockEngine';
-import { exchange } from './mockMessages';
+import { exchange, opponentNames } from './mockMessages';
+import { normalizeSettlement } from '@/api/normalizers';
 import { round2 } from '@/utils/format';
 import { nameKey } from '@/utils/bettorName';
 
@@ -44,7 +45,7 @@ export function listBettors({ search = '', includeInactive }) {
     .map((bettor) => ({ ...bettor, balances: balancesOf(bettor.id) }));
 }
 
-function checkFields({ name, phone, region = 'CUBA' }, own) {
+function checkFields({ name, phone, region = 'CUBA', commissionExempt }, own) {
   const fields = {};
   const others = getBettors().filter((bettor) => bettor.id !== own?.id);
   if (name !== undefined) {
@@ -59,12 +60,16 @@ function checkFields({ name, phone, region = 'CUBA' }, own) {
     const owner = others.find((bettor) => bettor.phone === fields.phone);
     if (owner) throw conflict('BETTOR_PHONE_TAKEN', `Ese teléfono ya es del apostador ${describe(owner)}`);
   }
+  if (commissionExempt !== undefined) {
+    if (typeof commissionExempt !== 'boolean') throw validationError('commissionExempt debe ser verdadero o falso.');
+    fields.commissionExempt = commissionExempt;
+  }
   return fields;
 }
 
 export function createBettor(body) {
   const fields = checkFields({ ...body, name: body.name ?? '', phone: body.phone ?? '' });
-  const bettor = { id: `b-${Date.now()}`, ...fields, active: true, createdAt: new Date().toISOString() };
+  const bettor = { id: `b-${Date.now()}`, commissionExempt: false, ...fields, active: true, createdAt: new Date().toISOString() };
   saveBettors([...getBettors(), bettor]);
   return bettor;
 }
@@ -128,8 +133,9 @@ export function bettorHistory(id, { limit, offset }) {
 /* ───────────────────────── Peleas ───────────────────────── */
 
 /**
- * Saldo del día y de la semana de cada apostador de la ronda, con todas sus peleas vigentes y en la moneda de su
- * mensaje. Cada pelea se convierte con su cambio o, si no tiene, con el de esta; sin ninguno, va aparte.
+ * Acumulados de cada apostador de la ronda, con todas sus peleas vigentes de la semana y en la moneda de su
+ * mensaje: el saldo del día, el de la semana y cada pelea con su contrario. Cada pelea se convierte con su cambio
+ * o, si no tiene, con el de esta; sin ninguno, va aparte.
  */
 export function fightBalances(round) {
   const monday = weekStart(round.fightDate);
@@ -141,17 +147,25 @@ export function fightBalances(round) {
     [...ids].map((id) => {
       const own = (fight) => fight.entries.filter((entry) => entry.bettorId === id);
       const told = (round.exchangeRate == null ? null : own(round)[0].messageCurrency) ?? round.currency;
-      const balance = (fights) => {
+      const fights = [round, ...others.filter((other) => own(other).length > 0)].map((fight) => {
+        const rate = fight.exchangeRate ?? round.exchangeRate;
+        const same = fight.currency === told || rate == null;
+        const { operations } = normalizeSettlement(fight);
+        return {
+          current: fight === round,
+          number: fight.fightNumber,
+          date: fight.fightDate,
+          currency: same ? fight.currency : told,
+          amount: same ? sumNet(own(fight)) : exchange(sumNet(own(fight)), told, rate),
+          contrarios: opponentNames(operations.filter((op) => op.bettorId === id), operations),
+        };
+      });
+      const balance = (list) => {
         const total = new Map([[told, 0]]);
-        fights.forEach((fight) => {
-          const rate = fight.exchangeRate ?? round.exchangeRate;
-          const same = fight.currency === told || rate == null;
-          const currency = same ? fight.currency : told;
-          total.set(currency, round2((total.get(currency) ?? 0) + (same ? sumNet(own(fight)) : exchange(sumNet(own(fight)), told, rate))));
-        });
+        list.forEach(({ currency, amount }) => total.set(currency, round2((total.get(currency) ?? 0) + amount)));
         return [...total].filter(([currency, amount]) => currency === told || amount !== 0).map(([currency, amount]) => ({ currency, amount }));
       };
-      return [id, { today: balance([round, ...others.filter((other) => other.fightDate === round.fightDate)]), week: balance([round, ...others]) }];
+      return [id, { today: balance(fights.filter((fight) => fight.date === round.fightDate)), week: balance(fights), fights }];
     }),
   );
 }
@@ -206,6 +220,24 @@ export function resolveBettors(body, previous = null) {
       if (!bettor) throw validationError('El apostador no existe en la agenda');
       if (!bettor.active) throw validationError(`El apostador «${bettor.name}» está desactivado`);
       return { ...entry, bettorName: bettor.name, phone: bettor.phone };
+    }),
+  };
+}
+
+/**
+ * El «sin 5 %» de cada jugada lo pone siempre el servidor desde la agenda: lo que mande el cliente no vale. Al editar
+ * (`previous`), quien ya estaba en la pelea conserva lo que se guardó.
+ */
+export function withExemptions(body, previous = null) {
+  if (!Array.isArray(body?.entries)) return body;
+  const bettors = getBettors();
+  return {
+    ...body,
+    entries: body.entries.map((entry) => {
+      const source = entry?.bettorId
+        ? (previous?.entries.find((item) => item.bettorId === entry.bettorId) ?? bettors.find((bettor) => bettor.id === entry.bettorId))
+        : null;
+      return { ...entry, commissionExempt: source?.commissionExempt === true };
     }),
   };
 }

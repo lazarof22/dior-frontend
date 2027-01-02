@@ -7,6 +7,7 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
+import ExemptMark from '@/components/common/ExemptMark';
 import { colors } from '@/theme/palette';
 import { samePhone } from '@/utils/format';
 import { opponentsOf } from '@/utils/pairs';
@@ -46,7 +47,8 @@ function Corrections({ messages, previews, operations, currency }) {
     // Los nombres que trae el mensaje; si no vino, los de sus jugadas
     const names = bubbles.length > 0 ? unique(bubbles.flatMap((message) => message.names)) : namesOf(operations.filter((op) => samePhone(op.phone, item.phone)));
     const against = unique(operations.filter((op) => samePhone(op.phone, item.phone)).map((op) => opponents.get(op.id)?.name).filter(Boolean));
-    return { ...item, bubbles, against, title: names.join(', ') || item.phone };
+    const exempt = operations.some((op) => op.commissionExempt && samePhone(op.phone, item.phone));
+    return { ...item, bubbles, against, exempt, title: names.join(', ') || item.phone };
   });
   const visible = showAll ? corrections : corrections.slice(0, VISIBLE);
   const reading = corrections.find((item) => item.phone === opened);
@@ -94,6 +96,7 @@ function Corrections({ messages, previews, operations, currency }) {
                   <Box component="span" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
                     <Box component="span" sx={{ display: 'block', fontSize: '1rem', fontWeight: 700 }}>
                       {item.title}
+                      {item.exempt && <ExemptMark sx={{ ml: 0.75 }} />}
                     </Box>
                     {item.against.length > 0 && (
                       <Box component="span" sx={{ display: 'block', fontSize: 13 }}>

@@ -86,6 +86,20 @@ export default function useRoundForm({ region, initial, agenda, disabled = false
   const rateParsed = useMemo(() => parseRate(rate), [rate]);
   const showRateError = needsRate && !rateParsed.ok && (submitted || rate.trim() !== '');
 
+  // Quién cobra el 100 %: manda la agenda de hoy; al editar, quien ya estaba en la pelea conserva lo guardado
+  const savedExempts = useMemo(
+    () => new Map((initial?.rows ?? []).filter((row) => row.bettorId).map((row) => [row.bettorId, row.commissionExempt === true])),
+    [initial],
+  );
+  const exempts = useMemo(
+    () =>
+      rows.map(({ bettor, manual }) => {
+        if (manual || !bettor) return false;
+        return savedExempts.get(bettor.id) ?? (known?.find((item) => item.id === bettor.id) ?? bettor).commissionExempt === true;
+      }),
+    [rows, known, savedExempts],
+  );
+
   // Sin contrario no hay cuánto ganar: va primero, antes que lo que falte en la fila
   const rowErrors = useMemo(() => {
     const alone = unpairedIds(rows);
@@ -320,7 +334,7 @@ export default function useRoundForm({ region, initial, agenda, disabled = false
 
   return {
     agenda, region, busy, loading, apiError,
-    rows, rowErrors, phones, virados, parsed, converted, totals, doubtful,
+    rows, rowErrors, phones, virados, exempts, parsed, converted, totals, doubtful,
     winner, winnerFromList, roosterOf, winnerName, chooseWinner,
     currency, isCup, hasPesos, needsRate, rate, rateParsed, showRateError, chooseCurrency, changeRate,
     fightNumber, changeFightNumber,

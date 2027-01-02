@@ -8,6 +8,7 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
+import ExemptMark from '@/components/common/ExemptMark';
 import { colors } from '@/theme/palette';
 import { formatSigned, plural } from '@/utils/format';
 import { VIRADO_LABEL } from '@/utils/virado';
@@ -91,6 +92,7 @@ export default function PhoneMessages({ result, disabled, onChooseCurrency, onEd
             >
               <Box component="span" sx={{ minWidth: 0, overflowWrap: 'anywhere', fontSize: '1rem' }}>
                 {item.name}
+                {item.exempt && <ExemptMark sx={{ ml: 0.75 }} />}
                 {item.against.length > 0 && (
                   <Box component="span" sx={{ display: 'block', fontSize: 13, color: 'text.secondary' }}>
                     Contra {item.against.join(', ')}

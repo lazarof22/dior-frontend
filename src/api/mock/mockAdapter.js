@@ -4,6 +4,7 @@ import {
   createRound,
   getRound,
   getRounds,
+  getTemplates,
   havanaDate,
   MOCK_CREDENTIALS,
   MOCK_OPERATOR,
@@ -12,13 +13,25 @@ import {
   recallIdempotency,
   rememberIdempotency,
   saveRound,
+  saveTemplates,
   settlePending,
   summarizeBank,
 } from './mockDb';
-import { bettorHistory, createBettor, fightBalances, isFightNumberTaken, listBettors, matchesSearch, parseList, pickFightNumber, resolveBettors, updateBettor } from './mockBettors';
-import { buildMessages, describeMessages, phoneKey } from './mockMessages';
+import { bettorHistory, createBettor, fightBalances, isFightNumberTaken, listBettors, matchesSearch, parseList, pickFightNumber, resolveBettors, updateBettor, withExemptions } from './mockBettors';
+import {
+  buildMessages,
+  DEFAULT_TEMPLATES,
+  describeMessages,
+  FIELDS,
+  KINDS,
+  namedTemplateError,
+  normalizeTemplate,
+  phoneKey,
+  previewTemplates,
+  TEMPLATE_MAX,
+} from './mockMessages';
 import * as whatsapp from './mockWhatsapp';
-import { ApiError, countMessages, diffMessages, messageType, resolvePhones, settle, validateRoundBody, validationError } from './mockEngine';
+import { ApiError, countMessages, diffMessages, messageType, resolvePhone, resolvePhones, settle, templatesOf, validateRoundBody, validationError } from './mockEngine';
 import { CURRENCIES, MAX_PHOTO_MB, PHOTO_TYPES, REASON_MAX } from '@/config/app';
 import { round2 } from '@/utils/format';
 import { normalizeRound } from '@/api/normalizers';
@@ -43,7 +56,8 @@ import { normalizeRound } from '@/api/normalizers';
  *   POST   /api/rounds/preview             → liquidación, número de pelea y texto de los mensajes
  *   POST   /api/rounds/parse-list          → lee la lista de WhatsApp y la cruza con la agenda
  *   GET    /api/bettors · POST · PATCH /:id · GET /:id/history
- *   GET    /api/whatsapp/status · /outbox   POST /api/whatsapp/reconnect · /unlink
+ *   GET    /api/message-templates · PUT /:region · POST /preview
+ *   GET    /api/whatsapp/status · /outbox   POST /api/whatsapp/reconnect · /unlink · POST · DELETE /pairing-code
  *
  * Errores con la forma del backend: `{ error: { code, message } }`.
  */
@@ -120,8 +134,11 @@ function login(config) {
   return [200, { token: `mock-token-${Date.now()}`, tokenType: 'Bearer', expiresIn: 28_800, operator: MOCK_OPERATOR }];
 }
 
+/** La liquidación de un cuerpo ya resuelto, con el «sin 5 %» que diga la agenda (o lo guardado en `previous`). */
+const settleBody = (body, previous) => settle(validateRoundBody(withExemptions(body, previous)));
+
 function calculate(config) {
-  return [200, settle(validateRoundBody(parseJson(config.data)))];
+  return [200, settleBody(parseJson(config.data))];
 }
 
 /** Identifica los mensajes que se vieron: si al guardar ya no son esos, no se guarda nada. */
@@ -131,14 +148,14 @@ function checkPreview(token, round, messages) {
     throw new ApiError(409, 'PREVIEW_CHANGED', 'Los mensajes cambiaron desde la vista previa: no se guardó nada, revisalos otra vez');
   }
 }
-const messagesOf = (round) => buildMessages(normalizeRound(round), { balances: fightBalances(round) });
+const messagesOf = (round) => buildMessages(normalizeRound(round), { balances: fightBalances(round), templates: templatesOf(round) });
 
 /** La pelea tal como quedaría si se distribuye ahora, con sus mensajes. */
 function preview(config) {
   const body = parseJson(config.data);
-  const settlement = settle(validateRoundBody(resolveBettors(body)));
+  const settlement = settleBody(resolveBettors(body));
   const fightDate = havanaDate();
-  const round = { ...settlement, fightDate, fightNumber: pickFightNumber(body.fightNumber, fightDate) };
+  const round = { ...settlement, fightDate, fightNumber: pickFightNumber(body.fightNumber, fightDate), templates: getTemplates()[settlement.region] };
   const messages = messagesOf(round);
   return [
     200,
@@ -188,7 +205,7 @@ function distribute(config) {
     throw validationError('entries debe ser un JSON válido.');
   }
   const rate = form.get('exchangeRate');
-  const valid = validateRoundBody(resolveBettors({
+  const settlement = settleBody(resolveBettors({
     region: form.get('region'),
     currency: form.get('currency'),
     ...(rate != null ? { exchangeRate: rate } : {}),
@@ -196,16 +213,17 @@ function distribute(config) {
     entries,
   }));
 
-  const settlement = settle(valid);
   const fightDate = havanaDate();
   const fightNumber = pickFightNumber(form.get('fightNumber'), fightDate);
-  const planned = { ...settlement, fightDate, fightNumber };
+  const templates = getTemplates()[settlement.region]; // la pelea se queda con los de ahora
+  const planned = { ...settlement, fightDate, fightNumber, templates };
   checkPreview(form.get('previewToken'), planned, messagesOf(planned));
   const round = createRound((id) => ({
     id,
     ...settlement,
     fightDate,
     fightNumber,
+    templates,
     entries: toStoredEntries(id, settlement.entries),
     revision: 1,
     createdAt: new Date().toISOString(),
@@ -274,6 +292,8 @@ function applyEdit(round, settlement, { fightNumber }) {
   return {
     ...round,
     ...settlement,
+    // La pelea conserva sus textos; si cambia de región, toma los vigentes de la nueva
+    templates: settlement.region === round.region ? templatesOf(round) : getTemplates()[settlement.region],
     exchangeRate: settlement.exchangeRate ?? null,
     fightNumber: fightNumber == null ? round.fightNumber : pickFightNumber(fightNumber, round.fightDate),
   };
@@ -282,7 +302,8 @@ function applyEdit(round, settlement, { fightNumber }) {
 /** Las correcciones que saldrían de una edición, con el saldo de ahora. */
 function correctionsOf(edited, { resend }) {
   const resendKeys = new Set(resend.map((item) => digitsOf(item.phone)));
-  return buildMessages(normalizeRound(edited), { correction: true, balances: edited.fightDate ? fightBalances(edited) : undefined }).filter((message) =>
+  const balances = edited.fightDate ? fightBalances(edited) : undefined;
+  return buildMessages(normalizeRound(edited), { correction: true, balances, templates: templatesOf(edited) }).filter((message) =>
     resendKeys.has(phoneKey(message.ops[0])),
   );
 }
@@ -293,7 +314,7 @@ function editPreview(config, id) {
   if (round.voidedAt) throw roundVoided();
 
   const body = parseJson(config.data);
-  const settlement = settle(validateRoundBody(resolveBettors(body, round)));
+  const settlement = settleBody(resolveBettors(body, round), round);
   const edited = applyEdit(round, settlement, body);
   const messages = diffMessages(round, edited);
   const corrections = correctionsOf(edited, messages);
@@ -322,7 +343,7 @@ function editRound(config, id) {
   if (!round) throw notFound();
   if (round.voidedAt) throw roundVoided();
 
-  const settlement = settle(validateRoundBody(resolveBettors(body, round)));
+  const settlement = settleBody(resolveBettors(body, round), round);
   if (!Number.isInteger(body.expectedRevision)) throw validationError('expectedRevision es obligatorio (entero).');
   const reason = readReason(body.reason);
   if (body.expectedRevision !== round.revision) {
@@ -349,8 +370,33 @@ function editRound(config, id) {
   });
 
   // Mensajes de corrección encolados: uno por cada persona afectada
-  const queued = buildMessages(normalizeRound(updated)).filter((message) => resendKeys.has(phoneKey(message.ops[0]))).length;
+  const queued = buildMessages(normalizeRound(updated), { templates: templatesOf(updated) }).filter((message) => resendKeys.has(phoneKey(message.ops[0]))).length;
   return [200, { round: presentRound(updated), bank: summarizeBank(), queued, messages: diff }];
+}
+
+/* ───────────────────────── Textos de los mensajes ───────────────────────── */
+
+const checkRegion = (region) => {
+  if (!['CUBA', 'RD'].includes(region)) throw validationError('region inválida (esperado RD o CUBA).');
+  return region;
+};
+
+const messageTemplates = () => [200, { templates: getTemplates(), defaults: DEFAULT_TEMPLATES, fields: FIELDS, maxLength: TEMPLATE_MAX }];
+
+/** Guarda los tres textos de una región; si alguno no vale, no guarda ninguno. */
+function saveRegionTemplates(config, region) {
+  checkRegion(region);
+  const body = parseJson(config.data);
+  const error = KINDS.map((kind) => namedTemplateError(kind, body[kind])).find(Boolean);
+  if (error) throw validationError(error);
+  const texts = Object.fromEntries(KINDS.map((kind) => [kind, normalizeTemplate(body[kind])]));
+  saveTemplates(region, texts);
+  return [200, { region, templates: texts }];
+}
+
+function previewMessageTemplates(config) {
+  const body = parseJson(config.data);
+  return [200, previewTemplates(checkRegion(body.region), body)];
 }
 
 /* ───────────────────────── WhatsApp ───────────────────────── */
@@ -441,6 +487,14 @@ function whatsappControl(action) {
   return [202, { status: whatsapp.status().status }];
 }
 
+function pairingCode(config) {
+  if (whatsapp.status().status === 'connected') throw new ApiError(409, 'ALREADY_CONNECTED', 'WhatsApp ya está vinculado.');
+  const phone = String(parseJson(config.data).phone ?? '');
+  // E.164: el país ya viene en el número, la región no importa
+  if (!/^\+\d+$/.test(phone) || !resolvePhone('CUBA', phone).sendable) throw validationError('phone no es un número de WhatsApp válido');
+  return [200, whatsapp.requestPairing(phone)];
+}
+
 /* ───────────────────────── Despacho ───────────────────────── */
 
 function route(config) {
@@ -465,6 +519,13 @@ function route(config) {
   if (method === 'GET' && path === '/api/whatsapp/outbox') return outbox();
   if (method === 'POST' && path === '/api/whatsapp/reconnect') return whatsappControl(whatsapp.reconnect);
   if (method === 'POST' && path === '/api/whatsapp/unlink') return whatsappControl(whatsapp.unlink);
+  if (method === 'POST' && path === '/api/whatsapp/pairing-code') return pairingCode(config);
+  if (method === 'DELETE' && path === '/api/whatsapp/pairing-code') return whatsappControl(whatsapp.cancelPairing);
+
+  if (method === 'GET' && path === '/api/message-templates') return messageTemplates();
+  if (method === 'POST' && path === '/api/message-templates/preview') return previewMessageTemplates(config);
+  const templatesPath = path.match(/^\/api\/message-templates\/([^/]+)$/);
+  if (method === 'PUT' && templatesPath) return saveRegionTemplates(config, decodeURIComponent(templatesPath[1]));
 
   if (path === '/api/bettors') {
     const { search, includeInactive } = config.params ?? {};

@@ -66,7 +66,7 @@ export default function RoundForm(props) {
   if (phone) return <PhoneRoundForm form={form} phone={phone} onRegionChange={onRegionChange} />;
 
   const {
-    busy, loading, apiError, rows, rowErrors, virados, converted, totals, doubtful,
+    busy, loading, apiError, rows, rowErrors, virados, exempts, converted, totals, doubtful,
     winner, winnerFromList, roosterOf, chooseWinner, needsRate, rateParsed, submitted, addedId, setAdding,
     listBox, changeListBox, issues, closeIssue, loadByHand, handleList,
     updateRow, addRow, canAddOpponent, addOpponent, canRemove, removeRow, pickSuggestion, handleSubmit, formRef, issuesRef,
@@ -140,6 +140,7 @@ export default function RoundForm(props) {
                   region={region}
                   cup={converted[index]}
                   virado={virados[index]}
+                  exempt={exempts[index]}
                   errors={rowErrors[row.id]}
                   showErrors={submitted}
                   canRemove={canRemove(row.id)}

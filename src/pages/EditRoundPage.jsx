@@ -79,6 +79,7 @@ const toInitial = (round) => ({
     currency: op.rawCurrency ?? DEFAULT_CURRENCY,
     side: op.side,
     pair: op.pair,
+    commissionExempt: op.commissionExempt,
   })),
 });
 

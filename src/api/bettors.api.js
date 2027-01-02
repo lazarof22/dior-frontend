@@ -17,13 +17,13 @@ export async function getBettors({ search = '', includeInactive = false } = {}) 
   return (data?.bettors ?? []).map(normalizeBettor);
 }
 
-/** POST /api/bettors con el teléfono completo ("+5353512345"). */
-export async function createBettor({ name, phone }) {
-  const { data } = await axiosClient.post('/api/bettors', { name: name.trim(), phone });
+/** POST /api/bettors con el teléfono completo ("+5353512345"). `commissionExempt`: cobra el 100 % cuando gana. */
+export async function createBettor({ name, phone, commissionExempt }) {
+  const { data } = await axiosClient.post('/api/bettors', { name: name.trim(), phone, commissionExempt });
   return normalizeBettor(data?.bettor);
 }
 
-/** PATCH /api/bettors/:id con lo que cambia: name, phone o active. Las peleas ya cargadas no se tocan. */
+/** PATCH /api/bettors/:id con lo que cambia: name, phone, commissionExempt o active. Las peleas ya cargadas no se tocan. */
 export async function updateBettor(id, patch) {
   const { data } = await axiosClient.patch(`/api/bettors/${encodeURIComponent(id)}`, patch);
   return normalizeBettor(data?.bettor);
