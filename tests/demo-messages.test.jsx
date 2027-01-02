@@ -419,6 +419,37 @@ describe('modo demo: igual que el servidor', () => {
     expect(texts.many).toBe('OSNEL|3|$10.5 USD arriba 🟢|$10.5 USD arriba 🟢|$30.5 USD arriba 🟢|$48 USD|$48 USD|RAIDKEL, MARIO y KOKI|01/01/2027|viernes|400');
   });
 
+  it('en pesos con el mensaje en dólares, los renglones suman lo mismo que los totales', () => {
+    const pesos = (id, name, side, amount, won, extra = {}) => ({
+      id, name, bettorId: name, phone: name, phoneE164: name, side, amount, won, net: won ? amount * 0.95 : 0, payout: won ? amount * 1.95 : 0, ...extra,
+    });
+    const usd = { messageCurrency: 'USD' };
+    const [message] = buildMessages(
+      {
+        region: 'CUBA', currency: 'CUP', exchangeRate: 400, winner: 'azul',
+        operations: [
+          pesos('1', 'Raidkel', 'azul', 2000, true, { ...usd, pair: 1 }),
+          pesos('2', 'Mario', 'blanco', 2000, false, { pair: 1 }),
+          pesos('3', 'Raidkel', 'azul', 1500, true, { ...usd, pair: 2 }),
+          pesos('4', 'Koki', 'blanco', 1500, false, { pair: 2 }),
+          pesos('5', 'Raidkel', 'blanco', 1050, false, { ...usd, pair: 3 }),
+          pesos('6', 'Osnel', 'azul', 1050, true, { pair: 3 }),
+        ],
+      },
+      { templates: { ...CUBA, many: '{NOMBRE}\n{detalle}\n{gana} - {pierde} = {resultado}' } },
+    );
+
+    expect(message.text).toBe(
+      lines(
+        'RAIDKEL',
+        '🟢 GANAS $4.76 USD contra MARIO',
+        '🟢 GANAS $3.56 USD contra KOKI',
+        '🔴 PIERDES $2.63 USD contra OSNEL',
+        '$8.32 USD - $2.63 USD = $5.69 USD arriba 🟢',
+      ),
+    );
+  });
+
   it('una pelea en pesos contada en dólares convierte el neto, no cada parte', async () => {
     const [osnel, raidkel] = [await person('Osnel'), await person('Raidkel')];
     await put('CUBA', { ...CUBA, many: '{NOMBRE} {resultado} | {hoy}' });

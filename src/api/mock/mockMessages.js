@@ -280,8 +280,28 @@ function moneyFor(ops, round) {
   return { currency, told, money: (value) => fightMoney(told(value), currency) };
 }
 
-/** Los campos de un mensaje. `compare`: para saber si a alguien le cambió su resultado, sin acumulados. */
-function valuesOf(ops, round, data, compare) {
+/**
+ * Lo que gana (+) o pierde (-) cada apuesta, en la moneda del mensaje. Los centavos que el redondeo deja de diferencia con
+ * el total se reparten de a uno entre las apuestas más grandes, así los renglones suman lo que dice `{resultado}`. Al
+ * comparar no se reparten: reordenar las apuestas los cambiaría de renglón.
+ */
+function toldNets(ops, round, compare) {
+  const { told } = moneyFor(ops, round);
+  const netOf = (op) => (op.won ? op.net : -op.amount);
+  const cents = (value) => Math.round(value * 100);
+  const nets = ops.map((op) => cents(told(netOf(op))));
+  if (!compare) {
+    const missing = cents(told(sum(ops, netOf))) - nets.reduce((total, net) => total + net, 0);
+    const largest = [...nets.keys()].sort((a, b) => Math.abs(nets[b]) - Math.abs(nets[a]));
+    largest.slice(0, Math.abs(missing)).forEach((index) => {
+      nets[index] += Math.sign(missing);
+    });
+  }
+  return nets.map((net) => net / 100);
+}
+
+/** Los campos de un mensaje. `nets`: lo de cada renglón, si los lleva. `compare`: para saber si a alguien le cambió su resultado, sin acumulados. */
+function valuesOf(ops, round, data, compare, nets = null) {
   const { operations = [], exchangeRate = null, fightNumber = null, fightDate = null, winner = '' } = round;
   const region = REGIONS[round.region] ?? REGIONS.CUBA;
   const { currency, told, money } = moneyFor(ops, round);
@@ -311,20 +331,20 @@ function valuesOf(ops, round, data, compare) {
     apostado_contrario: ops.every((op) => opponents.has(op.id)) ? money(sum(ops, (op) => opponents.get(op.id).amount)) : null,
     monto: money(won.length > 0 ? win : loss),
     cobra: money(sum(won, (op) => op.payout)),
-    gana: money(win),
-    pierde: money(loss),
+    gana: nets ? fightMoney(sum(nets.filter((_net, index) => ops[index].won), (value) => value), currency) : money(win),
+    pierde: nets ? fightMoney(Math.abs(sum(nets.filter((_net, index) => !ops[index].won), (value) => value)), currency) : money(loss),
     resultado: balanceText([{ amount: net, currency }]),
     ...(compare ? Object.fromEntries(ACCUMULATED.map((key) => [key, '·'])) : data.values),
   };
 }
 
 /** Un renglón por apuesta, en el orden de la pelea, cada uno con sus propios datos. */
-function detailLines(ops, round, texts, compare) {
+function detailLines(ops, round, texts, nets, compare) {
   const { operations = [] } = round;
   const region = REGIONS[round.region] ?? REGIONS.CUBA;
   const opponents = opponentsOf(operations);
-  const rows = ops.map((op) => {
-    const { money } = moneyFor([op], round);
+  const rows = ops.map((op, index) => {
+    const { currency, told, money } = moneyFor([op], round);
     const rival = opponents.get(op.id);
     const contrario = rival?.name ?? NO_OPPONENT;
     return fill(op.won ? texts.lineWin : texts.lineLoss, {
@@ -335,8 +355,8 @@ function detailLines(ops, round, texts, compare) {
       su_lado: region.sideLabels[op.side],
       apostado: money(op.amount),
       apostado_contrario: rival ? money(rival.amount) : null,
-      monto: money(op.won ? op.net : op.amount),
-      cobra: op.won ? money(op.payout) : null,
+      monto: fightMoney(Math.abs(nets[index]), currency),
+      cobra: op.won ? fightMoney(round2(told(op.amount) + nets[index]), currency) : null,
     });
   });
   return compare ? rows.sort() : rows; // para comparar, el orden no cuenta
@@ -383,14 +403,15 @@ export function buildMessages(settlement, { correction = false, balances, templa
     const many = perPerson && ops.length > 1;
     const kind = many ? 'many' : !perPerson && both ? 'both' : ops[0].won ? 'win' : 'loss';
     const data = accumulated(ops[0].bettorId ? balances?.get(ops[0].bettorId) : null);
-    const detail = many ? detailLines(ops, round, texts, compare) : null;
+    const nets = many ? toldNets(ops, round, compare) : null;
+    const detail = many ? detailLines(ops, round, texts, nets, compare) : null;
     return {
       type,
       phone: ops[0].phone,
       phoneE164: ops[0].phoneE164 ?? null,
       names: [...new Set(ops.map((op) => op.name).filter(Boolean))],
       ops,
-      text: header + render(texts[kind], valuesOf(ops, round, data, compare), compare ? null : data.today, detail, max),
+      text: header + render(texts[kind], valuesOf(ops, round, data, compare, nets), compare ? null : data.today, detail, max),
     };
   });
 }
